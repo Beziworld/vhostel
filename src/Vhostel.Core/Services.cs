@@ -20,6 +20,19 @@ public static class Services
         recipes.GetValueOrDefault(service.Component)?.Service
         ?? throw new VhostelException($"Usługa {service.Name}: składnik {service.Component} nie jest serwerem.");
 
+    /** <summary>Sites that a service is assigned to.</summary> */
+    public static List<SiteConfig> Users(string service, IEnumerable<SiteConfig> sites) =>
+        sites.Where(site => site.DatabaseServer == service || site.RedisServer == service).ToList();
+
+    /**
+     * <summary>
+     * A service assigned to sites starts with Vhostel only when at least one of them needs it;
+     * a service without sites follows its own setting.
+     * </summary>
+     */
+    public static bool StartsAutomatically(ServiceConfig service, IEnumerable<SiteConfig> sites) =>
+        service.Autostart && Users(service.Name, sites) is var users && (users.Count == 0 || users.Any(site => site is { Enabled: true, Autostart: true }));
+
     /** <summary>Creates a definition for a freshly installed server unless one already covers it.</summary> */
     public static ServiceConfig? Ensure(Home home, Recipe recipe, Runtime runtime)
     {
@@ -186,12 +199,29 @@ public static class Services
 
     private static string? Initialise(Runtime runtime, RecipeCommand init, string data, Dictionary<string, string> values)
     {
-        if (Path.Exists(Path.Combine(data, init.Creates)))
+        // The marker lies next to the data, because initialisers require an empty directory.
+        var marker = data.TrimEnd('\\', '/') + ".incomplete";
+        if (File.Exists(marker))
+        {
+            // It is created for an empty directory only, so nothing but remains of an interrupted attempt is lost.
+            Directory.Delete(data, true);
+            Directory.CreateDirectory(data);
+        }
+        else if (Path.Exists(Path.Combine(data, init.Creates)))
         {
             return null;
         }
+        else if (!Directory.EnumerateFileSystemEntries(data).Any())
+        {
+            File.WriteAllText(marker, "");
+        }
 
         var (code, output) = RuntimeStore.Execute(Path.Combine(runtime.Directory, init.File), NginxConfig.Render(init.Args, values), data, InitTimeoutSeconds);
+        if (code == 0)
+        {
+            File.Delete(marker);
+        }
+
         return code == 0 ? null : $"Przygotowanie katalogu danych nie powiodło się (kod {code}): {output}";
     }
 }

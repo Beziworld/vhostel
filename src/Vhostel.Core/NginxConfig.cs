@@ -3,7 +3,14 @@ using System.Text.RegularExpressions;
 
 namespace Vhostel.Core;
 
-public sealed record FrontPorts(int Http, int Https);
+public sealed record FrontPorts(int Http, int Https)
+{
+    /** <summary>Port of the entry point used by the public tunnel; meaningful only while a site is shared.</summary> */
+    public int Share { get; init; }
+
+    /** <summary>Ports on which Apache accepts requests forwarded by nginx.</summary> */
+    public (int Http, int Https) Apache { get; init; }
+}
 
 /** <summary>Renders nginx configuration from templates that the user may replace.</summary> */
 public static partial class NginxConfig
@@ -17,7 +24,28 @@ public static partial class NginxConfig
         {
             var certificate = site.Site.Https ? certificates.Ensure([.. site.Site.Names]) : null;
             File.WriteAllText(Path.Combine(sites, site.Site.Domain + ".conf"), Site(home, plan, site, ports, certificate));
+            if (site.Site.Domain == plan.Shared)
+            {
+                File.WriteAllText(Path.Combine(sites, "share.conf"), Share(home, plan, site.Site, ports));
+            }
         }
+    }
+
+    /** <summary>Renders the entry point of the public tunnel for one site.</summary> */
+    public static string Share(Home home, Plan plan, SiteConfig site, FrontPorts ports)
+    {
+        var origin = new Uri(Engine.Url(site, ports));
+        return Render(home.LoadTemplate("share.conf.tpl"), new()
+        {
+            ["address"] = plan.Settings.Address,
+            ["port"] = ports.Share.ToString(),
+            ["logs"] = Validation.ConfigPath(home.Logs),
+            ["domain"] = site.Domain,
+            ["scheme"] = origin.Scheme,
+            ["site_port"] = origin.Port.ToString(),
+            ["authority"] = origin.Authority,
+            ["origin"] = origin.GetLeftPart(UriPartial.Authority),
+        });
     }
 
     public static string Main(Home home, Plan plan, FrontPorts ports, IReadOnlyDictionary<string, int[]> poolPorts)
@@ -67,6 +95,30 @@ public static partial class NginxConfig
         }
 
         listen += $"\n    listen {site.DirectAddress}:{ports.Http};";
+        var user = site.Site.Nginx;
+        if (site.Site.Domain == plan.Shared)
+        {
+            // Visitors from the internet must not look like the local user, whom many applications trust.
+            user = $"set_real_ip_from 127.0.0.0/8;\nreal_ip_header X-Forwarded-For;\n{user}";
+        }
+
+        if (site.Site.UsesApache)
+        {
+            return Render(home.LoadTemplate("site-apache.conf.tpl"), new()
+            {
+                ["redirect"] = redirect,
+                ["listen"] = listen,
+                ["names"] = names,
+                ["domain"] = site.Site.Domain,
+                ["logs"] = Validation.ConfigPath(home.Logs),
+                ["user"] = Indent(user),
+                ["static"] = site.Site.Server == ApacheConfig.Hybrid && site.Site.Domain != plan.Shared ? Indent(StaticFiles(site.DocumentRoot)) : "",
+                ["address"] = address,
+                ["http_port"] = ports.Apache.Http.ToString(),
+                ["https_port"] = ports.Apache.Https.ToString(),
+            });
+        }
+
         return Render(home.LoadTemplate("site.conf.tpl"), new()
         {
             ["redirect"] = redirect,
@@ -77,11 +129,29 @@ public static partial class NginxConfig
             ["logs"] = Validation.ConfigPath(home.Logs),
             ["nginx_dir"] = Validation.ConfigPath(plan.Nginx.Directory),
             ["profile"] = Indent(site.Profile.Nginx),
-            ["user"] = Indent(site.Site.Nginx),
+            ["user"] = Indent(user),
             ["fallback"] = site.Profile.FrontController ? "/index.php?$args" : "=404",
             ["upstream"] = "vhostel_" + site.Pool.Key,
         });
     }
+
+    /**
+     * <summary>
+     * Files missing on disk go to Apache, because rewrite rules may generate them. Types that projects
+     * protect by .htaccess, such as JSON or PDF, are left to Apache; a shared site uses it for everything.
+     * </summary>
+     */
+    private static string StaticFiles(string root) =>
+        $$"""
+        location ~* \.(?:css|js|mjs|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|ogg|wav)$ {
+            root "{{Validation.ConfigPath(root)}}";
+            try_files $uri @apache;
+        }
+
+        location @apache {
+            proxy_pass $apache;
+        }
+        """.ReplaceLineEndings("\n");
 
     /** <summary>Replaces placeholders in a single pass, so inserted values are never expanded again.</summary> */
     public static string Render(string template, Dictionary<string, string> values) =>
@@ -89,7 +159,7 @@ public static partial class NginxConfig
             ? value
             : throw new VhostelException($"Szablon używa nieznanego pola {match.Value}."));
 
-    private static string Indent(string text) =>
+    public static string Indent(string text) =>
         string.Join('\n', text.TrimEnd().Split('\n').Select(line => line == "" ? "" : "    " + line));
 
     [GeneratedRegex(@"\{\{(\w+)\}\}")]

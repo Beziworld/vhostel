@@ -1,0 +1,16 @@
+id: apache
+name: Apache
+description: Serwer dla stron, które używają plików .htaccess
+notice: Projekt Apache nie wydaje plików dla Windows. Vhostel pobiera kompilację Apache Lounge, wskazaną na httpd.apache.org.
+sources:
+  - type: html-index
+    url: https://www.apachelounge.com/download/
+    pattern: '/download/VS\d+/binaries/httpd-(\d+\.\d+\.\d+)-\d+-Win64-VS\d+\.zip'
+    download: 'https://www.apachelounge.com{match}'
+    checksum: 'https://www.apachelounge.com{match}.txt'
+detect:
+  file: Apache24/bin/httpd.exe
+  args: ["-v"]
+  pattern: 'Apache/(\d+\.\d+\.\d+)'
+requires:
+  - package: vc14

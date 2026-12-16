@@ -19,6 +19,7 @@ Diese Programme sind nicht Teil von Vhostel. Sie kommen direkt von den Herstelle
 |---|---|---|
 | PHP | PHP License | https://www.php.net |
 | nginx | BSD-2-Clause | https://nginx.org |
+| Apache HTTP Server (Apache Lounge) | Apache-2.0 | https://www.apachelounge.com |
 | MariaDB | GPL-2.0 | https://mariadb.org |
 | MySQL Community | GPL-2.0 | https://dev.mysql.com |
 | PostgreSQL | PostgreSQL License | https://www.postgresql.org |
@@ -27,3 +28,4 @@ Diese Programme sind nicht Teil von Vhostel. Sie kommen direkt von den Herstelle
 | Mailpit | MIT | https://mailpit.axllent.org |
 | phpMyAdmin | GPL-2.0 | https://www.phpmyadmin.net |
 | Adminer | Apache-2.0 oder GPL-2.0 | https://www.adminer.org |
+| ngrok | proprietär, kostenloser Tarif verfügbar | https://ngrok.com |

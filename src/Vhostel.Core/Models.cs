@@ -44,6 +44,10 @@ public sealed class Settings
     public int PhpIdleMinutes { get; set; } = 10;
 
     public bool WebAutostart { get; set; } = true;
+
+    /** <summary>What an AI agent connected through MCP may do: off, read, manage or full.</summary> */
+    public string Mcp { get; set; } = "off";
+
     public List<string> Extensions { get; set; } = [];
 }
 
@@ -79,6 +83,16 @@ public sealed class SiteConfig
     public string Profile { get; set; } = "";
     public string Php { get; set; } = "";
 
+    /** <summary>Whether services and background processes of this site start together with Vhostel.</summary> */
+    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.Preserve)]
+    public bool Autostart { get; set; } = true;
+
+    /** <summary>nginx when empty; see <see cref="ApacheConfig"/> for the variants with Apache.</summary> */
+    public string Server { get; set; } = "";
+
+    [YamlIgnore]
+    public bool UsesApache => Server is ApacheConfig.Server or ApacheConfig.Hybrid;
+
     [YamlMember(DefaultValuesHandling = DefaultValuesHandling.Preserve)]
     public bool Https { get; set; } = true;
 
@@ -92,11 +106,18 @@ public sealed class SiteConfig
     /** <summary>Additional files and directories that an isolated site may use.</summary> */
     public List<string> Allow { get; set; } = [];
 
+    /** <summary>Service and database assigned to this site. They decide what the user interface opens and which services start with Vhostel.</summary> */
+    public string DatabaseServer { get; set; } = "";
+    public string Database { get; set; } = "";
+    public string RedisServer { get; set; } = "";
+    public int RedisDatabase { get; set; }
+
     public int Workers { get; set; }
     public List<string> Extensions { get; set; } = [];
     public Dictionary<string, string> Env { get; set; } = [];
     public string Ini { get; set; } = "";
     public string Nginx { get; set; } = "";
+    public string Apache { get; set; } = "";
     public Dictionary<string, ProcessConfig> Processes { get; set; } = [];
 
     [YamlIgnore]

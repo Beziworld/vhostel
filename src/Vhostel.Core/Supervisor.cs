@@ -45,6 +45,10 @@ public static class Supervisor
             {
                 case var text when text.Split(' ', 3) is ["control", var action, var name]:
                     return await GuardAsync(() => engine.ControlAsync(action, name), log);
+                case var text when text.Split(' ') is ["share", var domain]:
+                    return await GuardAsync(() => engine.ShareAsync(domain), log);
+                case "unshare":
+                    return await GuardAsync(engine.StopSharingAsync, log);
                 case "status":
                     return engine.Status();
                 case "snapshot":
@@ -72,7 +76,7 @@ public static class Supervisor
         }
 
         var file = Path.Combine(home.Logs, "vhostel.log");
-        var known = File.Exists(file) ? File.ReadLines(file).Count() : 0;
+        var known = LogFile.Read(file).Count;
 
         // Shell execution prevents the background process from inheriting the console handles.
         using var process = Process.Start(new ProcessStartInfo(commandLineTool, $"--home \"{home.Root}\" run --background" + (only is null ? "" : $" --only {only}"))
@@ -88,7 +92,7 @@ public static class Supervisor
             }
         }
 
-        var lines = File.Exists(file) ? File.ReadLines(file).Skip(known).TakeLast(6).ToArray() : [];
+        var lines = LogFile.Read(file).Skip(known).TakeLast(6).ToArray();
         var reason = lines.Length > 0 ? string.Join('\n', lines) : Tr($"Program {commandLineTool} zakończył się kodem {process.ExitCode}.");
         throw new VhostelException($"Vhostel nie wystartował.\n{reason}");
     }
@@ -154,9 +158,9 @@ public static class Supervisor
         {
             return await action();
         }
-        catch (VhostelException exception)
+        catch (Exception exception)
         {
-            log(Tr($"Błąd: {exception.Message}"));
+            log(Tr($"Błąd: {(exception is VhostelException ? exception.Message : exception.ToString())}"));
             return ControlPipe.Failure + exception.Message;
         }
     }

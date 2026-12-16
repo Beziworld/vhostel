@@ -101,6 +101,21 @@ internal sealed class Commands
             case ["hosts", "--elevated"]:
                 _operations.WriteHosts();
                 return 0;
+            case ["mcp"]:
+                // Standard output carries the protocol only, hence nothing else may be printed here.
+                using (var reader = new StreamReader(Console.OpenStandardInput()))
+                await using (var writer = new StreamWriter(Console.OpenStandardOutput()) { NewLine = "\n" })
+                {
+                    await new McpServer(_home, Environment.ProcessPath!).RunAsync(reader, writer);
+                }
+
+                return 0;
+            case ["mcp", var access]:
+                _operations.SetMcp(access);
+                Print($"Dostęp dla agenta AI: {access}");
+                return 0;
+            case ["share", .. var rest]:
+                return await ShareAsync(rest);
             case ["language", var code]:
                 _operations.SetLanguage(code == "auto" ? "" : code);
                 return await ReloadIfRunningAsync();
@@ -242,6 +257,27 @@ internal sealed class Commands
         }
     }
 
+    private async Task<int> ShareAsync(string[] args)
+    {
+        switch (args)
+        {
+            case ["token"]:
+                // The token is read from input, because command lines stay in the history of the terminal.
+                Print("Wklej token ze strony https://dashboard.ngrok.com/get-started/your-authtoken i naciśnij Enter:");
+                Tunnel.SaveToken(_home, Console.ReadLine() ?? "");
+                Print("Zapisano token.");
+                return 0;
+            case ["stop"]:
+                PrintResponse(await ControlPipe.RequestAsync(_home, "unshare") ?? Tr("Vhostel nie działa."));
+                return 0;
+            case [var domain]:
+                PrintResponse(await ControlPipe.RequestAsync(_home, "share " + Validation.Domain(domain)) ?? throw new VhostelException("Vhostel nie działa."));
+                return 0;
+            default:
+                throw new VhostelException("Użycie: vhostel share <domena> | stop | token");
+        }
+    }
+
     private async Task<int> PackagesAsync(string[] args)
     {
         switch (args)
@@ -289,6 +325,14 @@ internal sealed class Commands
                 _operations.SetPath(domain, directory);
                 Print($"{domain} korzysta teraz z katalogu {directory}.");
                 return await ReloadIfRunningAsync();
+            case ["server", var domain, "nginx" or ApacheConfig.Server or ApacheConfig.Hybrid]:
+                _operations.SetServer(domain, args[2]);
+                Print($"{domain} używa teraz serwera {args[2]}.");
+                return await ReloadIfRunningAsync();
+            case ["autostart", var domain, "on" or "off"]:
+                _operations.SetFlag(domain, "autostart", args[2] == "on");
+                Print(args[2] == "on" ? "Usługi i procesy tej strony będą startować z Vhostelem." : "Usługi i procesy tej strony nie będą startować z Vhostelem.");
+                return await ReloadIfRunningAsync();
             case ["docroot", var domain, var docroot]:
                 _operations.SetDocroot(domain, docroot);
                 Print($"{domain} udostępnia teraz katalog {docroot}.");
@@ -333,11 +377,16 @@ internal sealed class Commands
 
     private async Task<int> AddSiteAsync(string path, string[] options)
     {
-        var values = Options(options, "--domain", "--php", "--profile", "--docroot");
-        var plan = _operations.AddSite(path, values.GetValueOrDefault("--domain"), values.GetValueOrDefault("--php"), values.GetValueOrDefault("--profile"), values.GetValueOrDefault("--docroot"));
+        var values = Options(options, "--domain", "--php", "--profile", "--docroot", "--server");
+        var plan = _operations.AddSite(path, values.GetValueOrDefault("--domain"), values.GetValueOrDefault("--php"), values.GetValueOrDefault("--profile"), values.GetValueOrDefault("--docroot"), values.GetValueOrDefault("--server", ""));
         var site = plan.Site;
         Print($"Dodano {site.Domain}: profil {plan.Profile.Id}, PHP {plan.Pool.Php.Version}");
         Print($"Ustawienia: {_home.SiteFile(site.Domain)}");
+        if (site.Server == "" && Plan.RecommendServer(plan.DocumentRoot, plan.Profile.Id) == ApacheConfig.Server)
+        {
+            Print($"Projekt ma plik .htaccess, którego nginx nie czyta. Apache włączysz przez: vhostel site server {site.Domain} apache");
+        }
+
         if (_operations.MissingHosts().Count > 0)
         {
             Print("Domena nie jest jeszcze w pliku hosts. Użyj: vhostel hosts. Do tego czasu strona działa pod adresem IP, który pokaże: vhostel status");

@@ -86,8 +86,25 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "dropDatabase":
                 await Databases.DropAsync(home, Databases.Running(home, Text("service")), Text("name"));
                 return null;
-            case "suggestDatabase":
-                return Databases.Suggest(Text("domain"));
+            case "siteData":
+                return new { detected = AppSettings.Database(Site(Text("domain")).Path), suggestion = Databases.Suggest(Text("domain")) };
+            case "linkDatabase":
+                _operations.LinkDatabase(Text("domain"), Text("service"), Text("name"));
+                return null;
+            case "linkRedis":
+                _operations.LinkRedis(Text("domain"), Text("service"), args.GetProperty("database").GetInt32());
+                return null;
+
+            case "share":
+                return await ControlPipe.RequestAsync(home, "share " + Validation.Domain(Text("domain"))) ?? throw new VhostelException("Vhostel nie działa.");
+            case "unshare":
+                return await ControlPipe.RequestAsync(home, "unshare");
+            case "ngrokToken":
+                Tunnel.SaveToken(home, Text("token"));
+                return null;
+            case "setMcp":
+                _operations.SetMcp(Text("access"));
+                return null;
             case "redisStatus":
                 return await Redis.StatusAsync(Databases.Running(home, Text("service")));
             case "redisKeys":
@@ -114,7 +131,7 @@ internal sealed class Bridge(Home home, MainWindow window)
                 return PickFolder(Tr("Wskaż katalog strony"));
             case "prepareSite":
                 var prepared = _operations.PrepareSite(Text("path"));
-                return new { prepared.Site.Domain, profile = prepared.Profile.Id, prepared.Site.Docroot };
+                return new { prepared.Site.Domain, profile = prepared.Profile.Id, prepared.Site.Docroot, server = Plan.RecommendServer(prepared.DocumentRoot, prepared.Profile.Id), database = Databases.Suggest(prepared.Site.Domain) };
             case "publicDirectories":
                 return Plan.PublicDirectories(Text("path"));
             case "pickDocroot":
@@ -127,11 +144,14 @@ internal sealed class Bridge(Home home, MainWindow window)
 
                 _operations.SetPath(Text("domain"), selected);
                 return await ReloadAsync();
+            case "setServer":
+                _operations.SetServer(Text("domain"), Text("server"));
+                return await ReloadAsync();
             case "setDocroot":
                 _operations.SetDocroot(Text("domain"), Text("docroot"));
                 return await ReloadAsync();
             case "addSite":
-                _operations.AddSite(Text("path"), Text("domain"), Optional("php"), Optional("profile"), Text("docroot"));
+                _operations.AddSite(Text("path"), Text("domain"), Optional("php"), Optional("profile"), Text("docroot"), Text("server"));
                 return await ReloadAsync();
             case "setPhp":
                 _operations.SetPhp(Text("domain"), Text("version"));
@@ -209,7 +229,7 @@ internal sealed class Bridge(Home home, MainWindow window)
 
     private async Task<object> StateAsync()
     {
-        var response = await ControlPipe.SendAsync(home, "snapshot");
+        var response = await ControlPipe.SendAsync(home, "snapshot", wait: false);
         var snapshot = response is null ? null : JsonSerializer.Deserialize<Snapshot>(response);
         var runtimes = new RuntimeStore(home).List()
             .Select(r => new { component = r.Id, r.Version, r.Directory, linked = r.IsLinked, store = r.StoreDirectory });
@@ -222,17 +242,17 @@ internal sealed class Bridge(Home home, MainWindow window)
         try
         {
             var settings = home.LoadSettings();
-            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Aliases, docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
+            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
             return new
             {
                 common, sites, services = ServiceList(), webAutostart = settings.WebAutostart, missingHosts = _operations.MissingHosts(), staleHosts = _operations.StaleHosts(), trusted = new Certificates(home).IsTrusted(),
-                defaultPhp = settings.Php, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
+                defaultPhp = settings.Php, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
             };
         }
         catch (VhostelException exception)
         {
             // A broken file must not hide the rest of the interface, which is needed to repair it.
-            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, defaultPhp = "", phpIdleMinutes = 0, address = "", error = exception.Message };
+            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, defaultPhp = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
         }
     }
 
@@ -276,14 +296,17 @@ internal sealed class Bridge(Home home, MainWindow window)
     /** <summary>Describes everything that can be downloaded apart from PHP and nginx.</summary> */
     private IEnumerable<object> Components() => home.LoadRecipes().Values
         .Where(recipe => recipe.BuiltIn && recipe.Id is not ("php" or "nginx"))
-        .Select(recipe => new { recipe.Id, recipe.Name, Description = Tr(recipe.Description), Notice = Tr(recipe.Notice), recipe.LineParts, perLine = recipe.Service?.PerLine ?? false, service = recipe.Service is not null });
+        .Select(recipe => new { recipe.Id, recipe.Name, Description = Tr(recipe.Description), Notice = Tr(recipe.Notice), recipe.LineParts, perLine = recipe.Service?.PerLine ?? false, scheme = recipe.Service?.Scheme ?? "", service = recipe.Service is not null });
 
     private IEnumerable<object> ServiceList()
     {
         var recipes = home.LoadRecipes();
+        var sites = home.LoadSites();
         return home.LoadServices().Select(service => new
         {
             service.Name, service.Component, service.Version, service.Autostart,
+            users = Services.Users(service.Name, sites).Select(site => site.Domain),
+            starts = Services.StartsAutomatically(service, sites),
             title = recipes.GetValueOrDefault(service.Component)?.Name ?? service.Component,
         }).ToList();
     }

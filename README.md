@@ -6,6 +6,8 @@ Local PHP environment for Windows. Every site has its own PHP version, its own s
 
 - **PHP 5.6 to 8.6**, many versions at once, downloaded from php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin and Adminer**, downloaded from their vendors
+- **Share a site** on the internet through ngrok
+- **AI agents** can manage the program through MCP, with an access level you choose
 - **Standard ports stay free**: the program uses its own address `127.77.0.1`
 - **Low memory use**: PHP sleeps when the sites have no traffic
 - **Site isolation**: PHP of a site reads and writes files only in the site directory
@@ -36,6 +38,18 @@ The root folder must be inside the site directory. With isolation enabled, which
 
 Isolation protects against mistakes and simple attacks, but it is not a sandbox. Programs started from PHP with `exec()` run with the permissions of your Windows account. Commands that you run yourself, such as `vhostel composer`, are not limited.
 
+## nginx or Apache
+
+nginx serves every site by default. Choose Apache for a project that relies on `.htaccess` files, in the wizard or in the settings of the site. nginx always provides the address and HTTPS, so all kinds of sites run side by side:
+
+| `server` | Who serves what |
+|---|---|
+| `nginx` | nginx everything; `.htaccess` is not read |
+| `apache` | nginx as a reverse proxy, Apache everything; all `.htaccess` rules work |
+| `nginx+apache` | nginx images, CSS, JS and similar files, Apache the rest; `.htaccess` rules do not apply to the files served by nginx |
+
+The Apache project does not release files for Windows, so Vhostel downloads the Apache Lounge build, which httpd.apache.org points to.
+
 ## Configuration
 
 A later layer wins. The program does not overwrite your files.
@@ -46,7 +60,7 @@ A later layer wins. The program does not overwrite your files.
 | PHP line | `config/php/8.5.ini` |
 | Site | `sites/<domain>.yml` |
 | Service | `services/<name>.yml` |
-| nginx templates | `templates/nginx.conf.tpl`, `templates/site.conf.tpl` |
+| nginx templates | `templates/nginx.conf.tpl`, `templates/site.conf.tpl`, `templates/httpd.conf.tpl` |
 
 ```yaml
 domain: shop.test
@@ -77,6 +91,24 @@ Every service can be started, stopped, restarted and added to autostart separate
 
 Redis has no official release for Windows. Vhostel uses Memurai Developer, which redis.io recommends. Its license covers development and testing only.
 
+## Sharing a site
+
+**Share** in the window of a site gives it a public HTTPS address. It needs a free [ngrok](https://ngrok.com) account. The token is stored encrypted for your Windows account.
+
+Local addresses in pages, redirects and cookies are replaced on the way, so an application with a fixed address usually works without changes. One site can be shared at a time. phpMyAdmin and Adminer cannot be shared.
+
+## AI agent (MCP)
+
+The **AI agent** page shows how to connect Claude Code, Codex, Claude Desktop, Cursor and VS Code. Access is off until you choose a level:
+
+| Level | What the agent may do |
+|---|---|
+| `read` | status, configuration, logs, lists of databases and Redis keys |
+| `manage` | also add sites, change configuration, install versions, control services, create databases |
+| `full` | also delete sites, services and databases, change global settings and share a site |
+
+From the level `manage` the agent can run commands, because site configuration contains background processes. Logs and configuration are sent to the provider of the model.
+
 ## Terminal
 
 ```powershell
@@ -87,6 +119,8 @@ vhostel site add D:\Projects\shop --docroot public
 vhostel install mariadb
 vhostel db create mariadb shop
 vhostel service add redis --name redis-2
+vhostel site server shop.test apache
+vhostel share shop.test
 vhostel composer install                   # with the PHP version of the current project
 ```
 

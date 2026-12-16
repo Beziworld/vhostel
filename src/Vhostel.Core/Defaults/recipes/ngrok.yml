@@ -1,0 +1,14 @@
+id: ngrok
+name: ngrok
+description: Pokazuje lokalną stronę pod publicznym adresem HTTPS
+notice: Wymaga bezpłatnego konta ngrok. W planie bezpłatnym odwiedzający widzi najpierw stronę ostrzegawczą ngrok, a konto ma jeden stały adres.
+lineParts: 1
+sources:
+  - type: html-index
+    url: https://ngrok.com/download/windows
+    pattern: 'https://bin\.ngrok\.com/[\w/]+/ngrok-v(3)-stable-windows-amd64\.zip'
+    download: '{match}'
+detect:
+  file: ngrok.exe
+  args: ["version"]
+  pattern: 'ngrok version (\d+\.\d+\.\d+)'

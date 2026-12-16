@@ -134,7 +134,7 @@ internal sealed partial class Tray : IDisposable
         try
         {
             var snapshot = await Task.Run(async () =>
-                Supervisor.IsRunning(_home) && await ControlPipe.SendAsync(_home, "snapshot") is { } text ? JsonSerializer.Deserialize<Snapshot>(text) : null);
+                Supervisor.IsRunning(_home) && await ControlPipe.SendAsync(_home, "snapshot", wait: false) is { } text ? JsonSerializer.Deserialize<Snapshot>(text) : null);
             if (!_busy && !_window.IsDisposed)
             {
                 Show(snapshot);

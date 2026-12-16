@@ -48,6 +48,20 @@ public sealed class ManagedProcessTests : IDisposable
     public void Delay_grows_and_is_capped() =>
         Assert.Equal([1, 2, 4, 30], new[] { 1, 2, 3, 9 }.Select(n => ManagedProcess.Delay(n).TotalSeconds));
 
+    [Fact]
+    public void Locked_log_neither_throws_nor_loses_later_lines()
+    {
+        var path = Path.Combine(_directory, "locked.log");
+        using var log = new LogFile(path);
+        using (new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            log.Write("lost");
+        }
+
+        log.Write("kept");
+        Assert.EndsWith("kept", Assert.Single(LogFile.Read(path)));
+    }
+
     private ManagedProcess Start(string command, RestartPolicy restart) => new(
         new ProcessSpec("test", Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /s /c \"{command}\"", _directory, new Dictionary<string, string>(), restart),
         Path.Combine(_directory, "test.log"));

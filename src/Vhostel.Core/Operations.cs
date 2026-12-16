@@ -4,7 +4,8 @@ using Microsoft.Win32;
 
 namespace Vhostel.Core;
 
-public sealed record EffectiveConfig(string Ini, string Nginx);
+/** <summary>Final configuration of a site; Apache is empty for sites served by nginx.</summary> */
+public sealed record EffectiveConfig(string Ini, string Nginx, string Apache);
 
 /** <summary>Services start the sites and servers; Tray shows the program icon.</summary> */
 public sealed record AutostartMode(bool Services, bool Tray);
@@ -75,6 +76,7 @@ public sealed class Operations(Home home)
 
         var user = runtime.Id == "php"
             ? home.LoadSites().FirstOrDefault(site => site.Php != "" && Needs(site.Php))?.Domain
+            : runtime.Id == ApacheConfig.Server && others.Count == 0 ? home.LoadSites().FirstOrDefault(site => site.UsesApache)?.Domain
             : home.LoadServices().FirstOrDefault(service => service.Component == runtime.Id && Needs(service.Version))?.Name;
         if (user is not null)
         {
@@ -125,7 +127,7 @@ public sealed class Operations(Home home)
     public void RemoveService(string name) => File.Delete(ExistingService(name));
 
     /** <summary>Fills omitted values by inspecting the project directory, without saving anything.</summary> */
-    public SitePlan PrepareSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null)
+    public SitePlan PrepareSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null, string server = "")
     {
         path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var settings = home.LoadSettings();
@@ -136,6 +138,7 @@ public sealed class Operations(Home home)
             Php = php ?? "",
             Profile = profile ?? "",
             Docroot = docroot ?? "",
+            Server = server,
         };
         var plan = Plan.BuildSite(home, settings, new RuntimeStore(home), home.LoadProfiles(), site);
         if (docroot is null && plan.Profile.Docroot == "" && Plan.PublicDirectories(path) is [not ".", ..] found)
@@ -148,9 +151,9 @@ public sealed class Operations(Home home)
         return plan;
     }
 
-    public SitePlan AddSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null)
+    public SitePlan AddSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null, string server = "")
     {
-        var plan = PrepareSite(path, domain, php, profile, docroot);
+        var plan = PrepareSite(path, domain, php, profile, docroot, server);
         home.CreateSite(plan.Site);
         return plan;
     }
@@ -196,9 +199,38 @@ public sealed class Operations(Home home)
         SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "docroot", docroot.Replace('\\', '/')));
     }
 
+    /** <summary>Selects nginx alone or Apache behind nginx.</summary> */
+    public void SetServer(string domain, string server)
+    {
+        var file = ExistingSite(domain);
+        if (server is ApacheConfig.Server or ApacheConfig.Hybrid)
+        {
+            new RuntimeStore(home).Resolve(ApacheConfig.Server, "");
+        }
+
+        SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "server", server));
+    }
+
+    /** <summary>Remembers which database belongs to a site; the application itself is not changed.</summary> */
+    public void LinkDatabase(string domain, string server, string database)
+    {
+        var file = ExistingSite(domain);
+        ExistingService(server);
+        SaveSite(domain, Home.SetScalar(Home.SetScalar(File.ReadAllText(file), "database", database), "databaseServer", server));
+    }
+
+    public void LinkRedis(string domain, string server, int database)
+    {
+        var file = ExistingSite(domain);
+        ExistingService(server);
+        SaveSite(domain, Home.SetScalar(Home.SetScalar(File.ReadAllText(file), "redisDatabase", database.ToString()), "redisServer", server));
+    }
+
+    public void SetMcp(string access) => SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "mcp", access));
+
     public void SetFlag(string domain, string key, bool value)
     {
-        if (key is not ("https" or "enabled" or "isolate"))
+        if (key is not ("https" or "enabled" or "isolate" or "autostart"))
         {
             throw new VhostelException($"Nieznane ustawienie {key}.");
         }
@@ -246,7 +278,14 @@ public sealed class Operations(Home home)
         var site = plan.Sites.FirstOrDefault(item => item.Site.Domain == domain)
             ?? throw new VhostelException(plan.Problems.FirstOrDefault(p => p.StartsWith(domain + ":", StringComparison.Ordinal)) ?? Tr($"Strona {domain} jest wyłączona."));
         var certificate = site.Site.Https ? new Certificates(home).Ensure([.. site.Site.Names]) : null;
-        return new EffectiveConfig(site.Pool.Ini, NginxConfig.Site(home, plan, site, new FrontPorts(plan.Settings.HttpPort, plan.Settings.HttpsPort), certificate));
+        // Internal ports are the preferred ones; a running environment may have chosen others.
+        var front = new FrontPorts(plan.Settings.HttpPort, plan.Settings.HttpsPort) { Apache = (Engine.FirstApachePort, Engine.FirstApachePort + 1) };
+        return new EffectiveConfig(
+            site.Pool.Ini,
+            NginxConfig.Site(home, plan, site, front, certificate),
+            site.Site.UsesApache
+                ? ApacheConfig.Site(home, plan, site, front, new FrontPorts(front.Apache.Http, front.Apache.Https), [.. Enumerable.Range(plan.Settings.FirstPoolPort, site.Pool.PortCount)], certificate)
+                : "");
     }
 
     public List<string> MissingHosts() =>

@@ -92,17 +92,31 @@ public sealed partial class Home
         return settings;
     }
 
-    public List<SiteConfig> LoadSites()
+    public List<SiteConfig> LoadSites() => LoadSites(false);
+
+    /** <summary>Sites whose files are valid; used where a mistake in one of them must not affect anything else.</summary> */
+    public List<SiteConfig> LoadValidSites() => LoadSites(true);
+
+    private List<SiteConfig> LoadSites(bool skipFaulty)
     {
         var sites = new List<SiteConfig>();
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Directory.GetFiles(Sites, "*.yml").Order(StringComparer.OrdinalIgnoreCase))
         {
-            var site = Parse<SiteConfig>(File.ReadAllText(file), file);
-            Validation.Site(site, file);
+            SiteConfig site;
+            try
+            {
+                site = Parse<SiteConfig>(File.ReadAllText(file), file);
+                Validation.Site(site, file);
+            }
+            catch (VhostelException) when (skipFaulty)
+            {
+                continue;
+            }
+
             foreach (var name in site.Names)
             {
-                if (!names.TryAdd(name, file))
+                if (!names.TryAdd(name, file) && !skipFaulty)
                 {
                     throw new VhostelException($"Domena {name} występuje dwa razy: {names[name]} oraz {file}");
                 }
@@ -148,7 +162,9 @@ public sealed partial class Home
     {
         var line = $"{key}: \"{value.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
         var pattern = new Regex($@"^{Regex.Escape(key)}:[^\r\n]*", RegexOptions.Multiline);
-        return pattern.IsMatch(yaml) ? pattern.Replace(yaml, _ => line, 1) : line + "\n" + yaml;
+        return pattern.IsMatch(yaml) ? pattern.Replace(yaml, _ => line, 1)
+            // A key placed before the document marker would form a document of its own.
+            : Regex.Replace(yaml, @"\A(---[ \t]*\r?\n)?", match => match.Value + line + "\n");
     }
 
     public Dictionary<string, Recipe> LoadRecipes()

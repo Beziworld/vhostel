@@ -53,6 +53,9 @@ public sealed class ManagedProcess : IAsyncDisposable
     public int ProcessId => _processId;
     public int Restarts => _restarts;
 
+    /** <summary>Completes when the process has ended and will not be started again.</summary> */
+    public Task Finished => _loop;
+
     /** <summary>Explains a failed state.</summary> */
     public string Error => _error;
     public bool IsAlive => _state is ProcessState.Sleeping or ProcessState.Starting or ProcessState.Running;
@@ -292,6 +295,7 @@ public sealed class ManagedProcess : IAsyncDisposable
     /** <summary>Reports the running state once the listener appears.</summary> */
     private async Task WatchReadyAsync((string Address, int Port) ready, int processId)
     {
+        var watch = Stopwatch.StartNew();
         while (_processId == processId && !_stop.IsCancellationRequested)
         {
             if (Ports.IsListening(ready.Address, ready.Port))
@@ -300,7 +304,7 @@ public sealed class ManagedProcess : IAsyncDisposable
                 return;
             }
 
-            await Task.Delay(100);
+            await Task.Delay(watch.Elapsed < TimeSpan.FromSeconds(15) ? 100 : 2000);
         }
     }
 
@@ -430,16 +434,53 @@ public sealed class LogFile(string path) : IDisposable
                 return;
             }
 
-            if (_writer is { BaseStream.Length: > MaxBytes })
+            try
             {
-                _writer.Dispose();
-                _writer = null;
+                Append(line);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A full disk or a locked file costs a line; a reader that gave up would block the process instead.
+            }
+        }
+    }
+
+    /** <summary>Reads a log that another process may be writing.</summary> */
+    public static List<string> Read(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            lines.Add(line);
+        }
+
+        return lines;
+    }
+
+    private void Append(string line)
+    {
+        if (_writer is { BaseStream.Length: > MaxBytes })
+        {
+            _writer.Dispose();
+            _writer = null;
+            try
+            {
                 File.Move(path, path + ".1", true);
             }
-
-            _writer ??= new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
-            _writer.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}");
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Another program reads the file, so it keeps growing until the next attempt.
+            }
         }
+
+        _writer ??= new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
+        _writer.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}");
     }
 
     public void Dispose()

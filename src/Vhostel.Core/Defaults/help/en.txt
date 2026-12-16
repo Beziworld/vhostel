@@ -8,10 +8,12 @@ Versions
   vhostel uninstall php 8.4.1      remove a version
 
 Sites
-  vhostel site add <directory> [--domain shop.test] [--php 8.5] [--profile wordpress] [--docroot public]
+  vhostel site add <directory> [--domain shop.test] [--php 8.5] [--profile wordpress] [--docroot public] [--server apache|nginx+apache]
   vhostel site php <domain> 7.4    change the PHP version
   vhostel site path <domain> D:\shop   change the site directory
   vhostel site docroot <domain> public   root folder visible in the browser ("." is the site directory)
+  vhostel site server <domain> nginx|apache|nginx+apache   apache supports .htaccess files
+  vhostel site autostart <domain> on|off   whether services and processes of the site start with Vhostel
   vhostel site edit <domain>       open the settings file
   vhostel site config <domain>     resulting php.ini and nginx configuration
   vhostel site remove <domain>     remove the site from Vhostel (project files stay)
@@ -29,6 +31,15 @@ Databases
   vhostel db list <service>
   vhostel db create <service> <name>
   vhostel db drop <service> <name> --yes
+
+Sharing a site on the internet (ngrok)
+  vhostel install ngrok
+  vhostel share token              save the token of your ngrok account
+  vhostel share <domain> | stop
+
+AI agent (MCP)
+  vhostel mcp off|read|manage|full   access level
+  vhostel mcp                      MCP server started by the agent
 
 Operation
   vhostel start | stop | restart | status | reload
