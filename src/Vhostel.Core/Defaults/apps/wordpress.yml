@@ -1,0 +1,23 @@
+id: wordpress
+name: WordPress
+category: cms
+description: Najpopularniejszy system stron i blogów
+homepage: https://wordpress.org
+php: "7.4"
+database: mysql
+profile: wordpress
+sources:
+  - type: html-index
+    url: https://api.wordpress.org/core/version-check/1.7/
+    pattern: '"version":"(\d+\.\d+(?:\.\d+)?)"'
+    download: 'https://downloads.wordpress.org/release/wordpress-{version}.zip'
+files:
+  - from: wp-config-sample.php
+    to: wp-config.php
+    database: true
+    replace:
+      database_name_here: "{{database}}"
+      username_here: "{{user}}"
+      password_here: "{{password}}"
+      "'localhost'": "'{{address}}:{{port}}'"
+      put your unique phrase here: "{{random}}"

@@ -1,0 +1,10 @@
+id: sylius
+name: Sylius
+category: shop
+description: Sklep na Symfony dla programistów
+homepage: https://sylius.com
+php: "8.3"
+database: mysql
+docroot: public
+profile: symfony
+package: sylius/sylius-standard

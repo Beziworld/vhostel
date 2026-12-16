@@ -1,0 +1,10 @@
+id: craft
+name: Craft CMS
+category: cms
+description: Elastyczny system treści, wersja Solo jest bezpłatna
+homepage: https://craftcms.com
+php: "8.2"
+database: mysql
+docroot: web
+profile: craft
+package: craftcms/craft

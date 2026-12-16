@@ -1,0 +1,13 @@
+id: matomo
+name: Matomo
+category: tool
+description: Statystyki odwiedzin
+homepage: https://matomo.org
+php: "8.1"
+database: mysql
+profile: php
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/matomo-org/matomo/releases?per_page=30
+    pattern: '^matomo-[\d.]+\.zip$'
+root: matomo

@@ -1,0 +1,6 @@
+id: moodle
+priority: 50
+detect: ["public/index.php", "admin/cli", "public/lib"]
+docroot: public
+frontController: true
+fallback: "/r.php$is_args$args"

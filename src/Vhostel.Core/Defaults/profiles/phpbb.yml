@@ -1,0 +1,9 @@
+id: phpbb
+priority: 50
+detect: ["phpbb", "styles", "app.php"]
+frontController: true
+fallback: "/app.php$is_args$args"
+nginx: |
+  location ~ ^/(config\.php|common\.php|cache|files|images/avatars/upload|includes|phpbb|store|vendor) {
+      return 404;
+  }

@@ -100,7 +100,9 @@ Filename: "{app}\Vhostel.App.exe"; Description: "{cm:LaunchProgram,Vhostel}"; Fl
 [UninstallRun]
 Filename: "{app}\vhostel.exe"; Parameters: "autostart remove"; Flags: runhidden; RunOnceId: "Autostart"
 Filename: "{app}\vhostel.exe"; Parameters: "stop"; Flags: runhidden; RunOnceId: "Stop"
+Filename: "{app}\vhostel.exe"; Parameters: "dns --elevated off"; Flags: runhidden; RunOnceId: "Dns"
 Filename: "{app}\vhostel.exe"; Parameters: "hosts clear"; Flags: runhidden; RunOnceId: "Hosts"
+Filename: "{app}\vhostel.exe"; Parameters: "defender --elevated off"; Flags: runhidden; RunOnceId: "Defender"
 
 [Code]
 function InitializeUninstall: Boolean;

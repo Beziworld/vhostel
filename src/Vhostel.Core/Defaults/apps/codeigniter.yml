@@ -1,0 +1,10 @@
+id: codeigniter
+name: CodeIgniter
+category: framework
+description: Lekki framework
+homepage: https://codeigniter.com
+php: "8.2"
+database: optional
+docroot: public
+profile: front
+package: codeigniter4/appstarter

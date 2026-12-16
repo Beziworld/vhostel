@@ -1,0 +1,13 @@
+id: modx
+name: MODX
+category: cms
+description: System treści z pełną swobodą szablonów
+homepage: https://modx.com
+php: "8.1"
+database: mysql
+profile: php
+sources:
+  - type: html-index
+    url: https://repo.packagist.org/p2/modx/revolution.json
+    pattern: '"version":"v(\d+\.\d+\.\d+)-pl"'
+    download: 'https://modx.com/download/direct/modx-{version}-pl.zip'

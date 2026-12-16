@@ -1,0 +1,4 @@
+id: front
+manual: true
+priority: 900
+frontController: true

@@ -9,6 +9,9 @@ public sealed record Pool(string Key, Runtime Php, string Ini, IReadOnlyDictiona
     /** <summary>PHP for Windows manages its own worker processes since 7.1; older lines need one port per worker.</summary> */
     public bool ManagesWorkers => RuntimeStore.ParseVersion(Php.Version) >= new Version(7, 1);
 
+    /** <summary>Directories searched for programs before the one of PHP, separated by semicolons.</summary> */
+    public string Tools { get; init; } = "";
+
     public int PortCount => ManagesWorkers ? 1 : Workers;
 
     public string IniDirectory(Home home) => Path.Combine(home.Generated, "php", Key);
@@ -26,7 +29,7 @@ public sealed record Pool(string Key, Runtime Php, string Ini, IReadOnlyDictiona
         {
             ["PHPRC"] = IniDirectory(home),
             ["PHP_INI_SCAN_DIR"] = "",
-            ["PATH"] = Php.Directory + ";" + Environment.GetEnvironmentVariable("PATH"),
+            ["PATH"] = (Tools == "" ? "" : Tools + ";") + Php.Directory + ";" + Environment.GetEnvironmentVariable("PATH"),
         };
         var openssl = Path.Combine(Php.Directory, "extras", "ssl", "openssl.cnf");
         if (File.Exists(openssl))
@@ -166,7 +169,10 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
         var ini = PhpIni.Build(home, php, settings, site);
         var workers = site.Workers == 0 ? settings.Workers : site.Workers;
         var env = string.Join('\n', site.Env.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
-        return new Pool(Home.Hash($"{php.Directory}\n{workers}\n{env}\n{ini}"), php, ini, site.Env, workers);
+        return new Pool(Home.Hash($"{php.Directory}\n{workers}\n{env}\n{ini}"), php, ini, site.Env, workers)
+        {
+            Tools = string.Join(';', new[] { site.Node == "" ? "" : store.Resolve("node", site.Node).Directory, Composer.Directory(home, php) }.Where(directory => directory != "")),
+        };
     }
 
     /** <summary>Directories of a project that look like its public part; a dot stands for the project itself.</summary> */
@@ -185,5 +191,5 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
 
     public static Profile DetectProfile(IEnumerable<Profile> profiles, string path) =>
         profiles.OrderBy(profile => profile.Priority)
-            .First(profile => profile.Detect.All(item => Path.Exists(Path.Combine(path, item))));
+            .First(profile => !profile.Manual && profile.Detect.All(item => Path.Exists(Path.Combine(path, item))));
 }

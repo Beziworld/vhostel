@@ -28,4 +28,9 @@ These programs are not part of Vhostel. They come directly from their vendors an
 | Mailpit | MIT | https://mailpit.axllent.org |
 | phpMyAdmin | GPL-2.0 | https://www.phpmyadmin.net |
 | Adminer | Apache-2.0 or GPL-2.0 | https://www.adminer.org |
+| Node.js | MIT | https://nodejs.org |
+| Composer | MIT | https://getcomposer.org |
+| Xdebug | Xdebug License | https://xdebug.org |
 | ngrok | proprietary, free plan available | https://ngrok.com |
+
+Applications from the catalogue, such as WordPress or Drupal, are downloaded from their authors and have their own licenses, given on the websites of the projects.

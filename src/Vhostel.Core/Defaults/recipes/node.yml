@@ -1,0 +1,15 @@
+id: node
+name: Node.js
+description: npm i narzędzia do budowania CSS i JavaScriptu
+lineParts: 1
+sources:
+  - type: html-index
+    url: https://nodejs.org/dist/index.json
+    # Stable releases with a Windows archive, starting with line 16.
+    pattern: '"version":"v(?<version>(?:1[6-9]|[2-9]\d)\.\d+\.\d+)","date":"[^"]*","files":\[[^\]]*"win-x64-zip"'
+    download: https://nodejs.org/dist/v{version}/node-v{version}-win-x64.zip
+    checksum: https://nodejs.org/dist/v{version}/SHASUMS256.txt
+detect:
+  file: node.exe
+  args: ["--version"]
+  pattern: 'v(\d+\.\d+\.\d+)'

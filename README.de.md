@@ -6,6 +6,10 @@ Lokale PHP-Umgebung für Windows. Jede Website hat ihre eigene PHP-Version, eige
 
 - **PHP 5.6 bis 8.6**, viele Versionen gleichzeitig, heruntergeladen von php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin und Adminer**, heruntergeladen von den Herstellern
+- **Fertige Anwendungen**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony und über 30 weitere oder ein beliebiges Composer-Paket
+- **Composer** inbegriffen: wird mit PHP installiert, verfügbar im Terminal jeder Website und als Schaltflächen in ihren Einstellungen
+- **Datenbanken**: Import, Export und Sicherungen
+- **Aktualisierung** von PHP, Datenbanken und des Programms selbst, auch über mehrere Versionslinien
 - **Website im Internet zeigen** über ngrok
 - **KI-Agenten** können das Programm über MCP verwalten, mit der von Ihnen gewählten Zugriffsstufe
 - **Standardports bleiben frei**: Das Programm verwendet die eigene Adresse `127.77.0.1`
@@ -26,6 +30,8 @@ PHP-Versionen, Datenbanken und Einstellungen liegen im Unterverzeichnis `environ
 3. Tragen Sie die Domain in die `hosts`-Datei ein und vertrauen Sie dem lokalen Zertifikat. Windows fragt jedes Mal nach Erlaubnis.
 
 Ohne Eintrag in `hosts` öffnet sich eine Website unter ihrer eigenen IP-Adresse, die in ihren Einstellungen steht. Eine Anwendung, die ihre Domain in der Konfiguration speichert, etwa WordPress, kann trotzdem auf die Domain umleiten.
+
+Damit Windows nicht bei jeder neuen Domain nachfragt, schalten Sie in der **Diagnose** das lokale DNS ein. Windows fragt einmal, danach funktionieren weitere Domains mit der Endung `.test` sofort, solange Vhostel läuft.
 
 ### Website-Verzeichnis und Root-Ordner
 
@@ -58,7 +64,7 @@ Die spätere Ebene gewinnt. Das Programm überschreibt Ihre Dateien nicht.
 |---|---|
 | Global | `vhostel.yml`, `config/php/php.ini`, `config/nginx/http.conf` |
 | PHP-Linie | `config/php/8.5.ini` |
-| Website | `sites/<Domain>.yml` |
+| Website | `sites/<Domain>.yml`, `sites/<Domain>.php.ini` |
 | Dienst | `services/<Name>.yml` |
 | nginx-Vorlagen | `templates/nginx.conf.tpl`, `templates/site.conf.tpl`, `templates/httpd.conf.tpl` |
 
@@ -91,6 +97,37 @@ Jeder Dienst lässt sich einzeln starten, stoppen, neu starten und in den Autost
 
 Redis hat keine offizielle Version für Windows. Vhostel verwendet Memurai Developer, das redis.io empfiehlt. Die Lizenz umfasst nur Entwicklung und Tests.
 
+### Import, Export und Sicherungen
+
+Das Fenster einer Datenbank hat den Tab **Kopien**. Der Import nimmt `.sql`, `.sql.gz` und `.zip` an. Vor Import, Wiederherstellung und Löschen legt Vhostel eine Kopie in `environment/backups` an.
+
+## Fertige Anwendungen
+
+**Website hinzufügen**, dann **Neue Anwendung**. Vhostel lädt die Anwendung von ihren Autoren und die benötigte PHP-Version herunter, legt eine Datenbank an und füllt die Konfiguration aus, soweit die Anwendung das zulässt. Den Rest erledigen Sie im Installationsprogramm der Anwendung.
+
+Eigene Anwendungen werden in `environment/apps/<Name>.yml` beschrieben, im Format der Dateien in `src/Vhostel.Core/Defaults/apps`.
+
+Websites aus XAMPP, Laragon und WampServer lassen sich mit einem Klick hinzufügen. Ihre Dateien bleiben an ihrem Ort. Datenbanken müssen dort exportiert und hier importiert werden.
+
+## Aktualisierungen
+
+| Was | Wie |
+|---|---|
+| Neuere Ausgabe derselben Linie, z. B. PHP 8.4.1 auf 8.4.9 | **Versionen**, Aktualisierungen. Websites bleiben in ihrer Linie: Einer Website mit PHP 7.4 wird nie 8.6 angeboten |
+| Neuere PHP-Linie für eine Website | Einstellungen der Website. Linie für Linie; nach jeder öffnet Vhostel die Startseite und kehrt bei einem Fehler zur letzten funktionierenden Version zurück |
+| Neuere Linie von MariaDB, MySQL oder PostgreSQL | Einstellungen des Dienstes. Datenbanken werden exportiert, in einen leeren Server der neuen Version geladen und verglichen. Das alte Datenverzeichnis bleibt erhalten |
+| Vhostel | **Versionen**, Aktualisierungen. Das Installationsprogramm startet nur, wenn seine SHA-256-Summe mit der veröffentlichten übereinstimmt |
+
+Datendateien von Datenbanken sind zwischen Versionslinien nicht kompatibel. Vhostel merkt sich deshalb, welche Version sie geschrieben hat, und öffnet sie nicht mit einer anderen Linie.
+
+Einmal täglich fragt das Programm die Hersteller nach neueren Versionen. Abschalten lässt sich das in den Einstellungen oder mit `updateCheck: false`. Nichts wird von selbst installiert.
+
+## Diagnose
+
+Die Seite **Diagnose** prüft Ports, Microsoft-Pakete, PHP-Versionen, Domains, das Zertifikat und den freien Speicher. Sie kann auch die Verzeichnisse von Vhostel und der Websites von der Überprüfung durch Windows Defender ausschließen. Große Projekte werden schneller, aber Defender erkennt dort keine schädlichen Dateien.
+
+Xdebug wird für jede Website einzeln eingeschaltet und wartet auf das Signal der Browser-Erweiterung auf Port 9003. Eine Website kann auch eine eigene Node.js-Version für Terminal und Hintergrundprozesse haben.
+
 ## Website freigeben
 
 **Freigeben** im Fenster einer Website gibt ihr eine öffentliche HTTPS-Adresse. Nötig ist ein kostenloses [ngrok](https://ngrok.com)-Konto. Das Token wird für Ihr Windows-Konto verschlüsselt gespeichert.
@@ -122,6 +159,11 @@ vhostel service add redis --name redis-2
 vhostel site server shop.test apache
 vhostel share shop.test
 vhostel composer install                   # mit der PHP-Version des aktuellen Projekts
+vhostel app install drupal --domain portal.test
+vhostel db import mariadb shop D:\shop.sql.gz
+vhostel update all                         # neuere Ausgaben derselben Linien
+vhostel upgrade site shop.test 8.5         # neuere PHP-Linie, schrittweise
+vhostel doctor
 ```
 
 ## Versionen hinzufügen

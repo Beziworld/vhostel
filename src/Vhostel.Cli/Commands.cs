@@ -61,6 +61,33 @@ internal sealed class Commands
                 return await ServiceAsync(rest);
             case ["db", .. var rest]:
                 return await DatabaseAsync(rest);
+            case ["app", .. var rest]:
+                return await AppAsync(rest);
+            case ["update", .. var rest]:
+                return await UpdateAsync(rest);
+            case ["upgrade", "site" or "service", var name, var line]:
+                return await UpgradeAsync(args[1], name, line);
+            case ["scan", .. var rest]:
+                return await ImportSitesAsync(rest);
+            case ["doctor"]:
+                return await DiagnoseAsync();
+            case ["dns", "on" or "off"]:
+                _operations.SetDns(args[1] == "on", Environment.ProcessPath!);
+                Print(args[1] == "on" ? "Lokalny DNS jest włączony. Nowe domeny nie wymagają już zgody administratora." : "Lokalny DNS jest wyłączony.");
+                return await ReloadIfRunningAsync();
+            case ["dns", "--elevated", "on" or "off"]:
+                _operations.WriteDns(args[2] == "on");
+                return 0;
+            case ["defender", "on" or "off"]:
+                _operations.SetDefender(args[1] == "on", Environment.ProcessPath!);
+                Print(args[1] == "on" ? "Katalogi Vhostela i stron są wyłączone ze skanowania." : "Usunięto wyjątki Windows Defender.");
+                return 0;
+            case ["defender", "--elevated", "on", var accepted]:
+                Defender.Apply(_home, accepted);
+                return 0;
+            case ["defender", "--elevated", "off"]:
+                Defender.Clear(_home);
+                return 0;
             case ["packages", .. var rest]:
                 return await PackagesAsync(rest);
             case ["restart"]:
@@ -249,12 +276,170 @@ internal sealed class Commands
                 Print($"Utworzono bazę {name}.");
                 return 0;
             case ["drop", var service, var name, "--yes"]:
-                await Databases.DropAsync(_home, Databases.Running(_home, service), name);
+                PrintBackup(await Backups.DropAsync(_home, Databases.Running(_home, service), name));
                 Print($"Usunięto bazę {name}.");
                 return 0;
+            case ["export", var service, var name, var file]:
+                await Backups.ExportAsync(_home, Databases.Running(_home, service), name, Path.GetFullPath(file));
+                Print($"Zapisano bazę {name} w pliku {Path.GetFullPath(file)}.");
+                return 0;
+            case ["import", var service, var name, var file]:
+                PrintBackup(await Backups.ImportAsync(_home, Databases.Running(_home, service), name, Path.GetFullPath(file)));
+                Print($"Zaimportowano plik do bazy {name}.");
+                return 0;
+            case ["backup", var service, var name]:
+                Print($"Utworzono kopię {(await Backups.CreateAsync(_home, Databases.Running(_home, service), name)).File}.");
+                return 0;
+            case ["backups", var service, var name]:
+                foreach (var backup in Backups.List(_home, service, name))
+                {
+                    Console.WriteLine($"{backup.File,-36} {backup.Bytes / 1024.0 / 1024.0:F1} MB");
+                }
+
+                return 0;
+            case ["restore", var service, var name, var file, "--yes"]:
+                PrintBackup(await Backups.RestoreAsync(_home, Databases.Running(_home, service), name, file));
+                Print($"Przywrócono bazę {name}.");
+                return 0;
             default:
-                throw new VhostelException("Użycie: vhostel db list <usługa>, create <usługa> <nazwa>, drop <usługa> <nazwa> --yes");
+                throw new VhostelException("Użycie: vhostel db list/create/drop/export/import/backup/backups/restore. Szczegóły pokaże: vhostel help");
         }
+    }
+
+    private static void PrintBackup(Backup? backup)
+    {
+        if (backup is not null)
+        {
+            Print($"Poprzednia zawartość bazy jest w kopii {backup.File}.");
+        }
+    }
+
+    private async Task<int> AppAsync(string[] args)
+    {
+        switch (args)
+        {
+            case ["list"]:
+                foreach (var app in _home.LoadApps().Values.OrderBy(app => app.Category).ThenBy(app => app.Id))
+                {
+                    Print($"{app.Category,-10} {app.Id,-14} PHP {app.Php}+  {Tr(app.Description)}");
+                }
+
+                return 0;
+            case ["versions", var id]:
+                foreach (var offer in await new RuntimeStore(_home).AvailableAsync(AppCatalog.Find(_home, id).AsRecipe()))
+                {
+                    Console.WriteLine($"{offer.Version,-14} {offer.Url}");
+                }
+
+                return 0;
+            case ["install", var id, .. var options]:
+                var values = Options(options, "--domain", "--path", "--php", "--version", "--database");
+                var isPackage = id.Contains('/');
+                var name = isPackage ? id.Split('/', ':')[1] : id;
+                var domain = values.GetValueOrDefault("--domain") ?? $"{name.Replace('_', '-').Replace('.', '-')}.{_home.LoadSettings().Tld}";
+                var result = await new AppCatalog(_home, Environment.ProcessPath!, Print).InstallAsync(
+                    new AppRequest(isPackage ? "" : id, values.GetValueOrDefault("--path") ?? AppCatalog.SuggestPath(_home, domain), domain)
+                    {
+                        Package = isPackage ? id : "", Php = values.GetValueOrDefault("--php", ""), Version = values.GetValueOrDefault("--version", ""), DatabaseServer = values.GetValueOrDefault("--database", ""),
+                    });
+                result.Warnings.ForEach(Print);
+                Print($"Zainstalowano {name}: {result.Domain}, katalog {result.Path}, PHP {result.Php}");
+                if (result.Database is { } server)
+                {
+                    Print($"Baza danych: {result.DatabaseName}, serwer {server.Address}:{server.Port}, użytkownik {(server.Scheme == "mysql" ? "root" : "postgres")}");
+                }
+
+                return await ReloadIfRunningAsync();
+            default:
+                throw new VhostelException("Użycie: vhostel app list, vhostel app install <id lub pakiet Composera> [--domain d] [--path k] [--php 8.5] [--version w] [--database usługa|-]");
+        }
+    }
+
+    private async Task<int> UpdateAsync(string[] args)
+    {
+        var updates = new Updates(_home, Environment.ProcessPath!);
+        var report = await updates.CheckAsync(true);
+        foreach (var failure in report.Failures)
+        {
+            Print($"Nie sprawdzono: {failure}");
+        }
+
+        switch (args)
+        {
+            case []:
+                foreach (var item in report.Components)
+                {
+                    Print($"{item.Component,-12} {item.Installed} -> {item.Available}");
+                }
+
+                if (report.Program is { } available)
+                {
+                    Print($"Vhostel {Updates.Current} -> {available.Version}");
+                }
+                else if (report.Components.Count == 0)
+                {
+                    Print("Wszystko jest aktualne.");
+                }
+
+                return 0;
+            case ["self"]:
+                await updates.InstallProgramAsync(Print);
+                return 0;
+            case ["all"] or [_]:
+                foreach (var item in report.Components.Where(item => args[0] == "all" || item.Component == args[0]))
+                {
+                    Print($"{item.Component,-12} {item.Installed} -> {item.Available}");
+                    (await updates.ApplyAsync(item, Print)).ForEach(Print);
+                }
+
+                return 0;
+            default:
+                throw new VhostelException("Użycie: vhostel update [<składnik>|all|self]");
+        }
+    }
+
+    private async Task<int> UpgradeAsync(string kind, string name, string line)
+    {
+        var upgrades = new Upgrades(_home, Environment.ProcessPath!, Print);
+        var result = await (kind == "site" ? upgrades.UpgradeSiteAsync(name, line) : upgrades.UpgradeServiceAsync(name, line));
+        Print($"{name}: {result.Reached}");
+        result.Notes.ForEach(Print);
+        if (result.Failure != "")
+        {
+            throw new VhostelException($"Zatrzymano na ostatniej działającej wersji. {result.Failure}");
+        }
+
+        return 0;
+    }
+
+    private async Task<int> ImportSitesAsync(string[] args)
+    {
+        var add = args.Contains("--add");
+        var folders = args.Where(item => item != "--add").ToList();
+        var found = SiteImport.Find(_home, folders.Count > 0 ? folders : SiteImport.Locate());
+        foreach (var site in found)
+        {
+            if (add)
+            {
+                _operations.AddSite(site.Path, site.Domain, docroot: site.Docroot, server: site.Server);
+            }
+
+            Print($"{site.Source,-10} {site.Domain,-30} {site.Path} ({site.Docroot})");
+        }
+
+        Print(add ? "Dodano powyższe strony. Ich pliki pozostały na miejscu." : "Aby dodać znalezione strony, użyj: vhostel scan --add");
+        return add ? await ReloadIfRunningAsync() : 0;
+    }
+
+    private async Task<int> DiagnoseAsync()
+    {
+        var items = await Diagnostics.RunAsync(_home);
+        foreach (var item in items)
+        {
+            Console.WriteLine($"[{item.Status,-7}] {item.Title}: {item.Detail}");
+        }
+
+        return items.Any(item => item.Status == "error") ? 1 : 0;
     }
 
     private async Task<int> ShareAsync(string[] args)
@@ -328,6 +513,14 @@ internal sealed class Commands
             case ["server", var domain, "nginx" or ApacheConfig.Server or ApacheConfig.Hybrid]:
                 _operations.SetServer(domain, args[2]);
                 Print($"{domain} używa teraz serwera {args[2]}.");
+                return await ReloadIfRunningAsync();
+            case ["xdebug", var domain, "on" or "off"]:
+                await _operations.SetXdebugAsync(domain, args[2] == "on", Print);
+                Print($"{domain}: Xdebug {(args[2] == "on" ? Tr("włączony") : Tr("wyłączony"))}.");
+                return await ReloadIfRunningAsync();
+            case ["node", var domain, var version]:
+                _operations.SetNode(domain, version == "-" ? "" : version);
+                Print($"{domain} używa teraz Node.js {version}.");
                 return await ReloadIfRunningAsync();
             case ["autostart", var domain, "on" or "off"]:
                 _operations.SetFlag(domain, "autostart", args[2] == "on");
@@ -445,18 +638,13 @@ internal sealed class Commands
     private async Task<int> ComposerAsync(IEnumerable<string> arguments)
     {
         var pool = CurrentPool();
-        // Composer 2.2 is the long-term release for PHP older than 7.2.5.
-        var channel = RuntimeStore.ParseVersion(pool.Php.Version) < new Version(7, 2, 5) ? "latest-2.2.x" : "latest-stable";
-        var url = $"https://getcomposer.org/download/{channel}/composer.phar";
-        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(_home.Root, "tools")).FullName, $"composer-{channel}.phar");
-        await RuntimeStore.EnsureFileAsync(url, url + ".sha256", file);
-        return RunPhp(pool, arguments.Prepend(file));
+        return RunPhp(pool, arguments.Prepend((await Composer.EnsureAsync(_home, pool.Php)).File));
     }
 
     private int RunPhp(Pool pool, IEnumerable<string> arguments)
     {
         var start = new ProcessStartInfo(Path.Combine(pool.Php.Directory, "php.exe"), arguments) { UseShellExecute = false };
-        foreach (var (key, value) in pool.ProcessEnvironment(_home))
+        foreach (var (key, value) in pool.ProcessEnvironment(_home).Concat(Composer.Environment(_home)))
         {
             start.Environment[key] = value;
         }

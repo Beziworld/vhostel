@@ -5,6 +5,9 @@ namespace Vhostel.Core;
 
 public sealed record FrontPorts(int Http, int Https)
 {
+    /** <summary>Identifies a published configuration, so that the moment it takes effect can be recognised.</summary> */
+    public string Generation { get; init; } = "";
+
     /** <summary>Port of the entry point used by the public tunnel; meaningful only while a site is shared.</summary> */
     public int Share { get; init; }
 
@@ -73,6 +76,7 @@ public static partial class NginxConfig
             ["address"] = plan.Settings.Address,
             ["http_port"] = ports.Http.ToString(),
             ["https_port"] = ports.Https.ToString(),
+            ["generation"] = ports.Generation,
             ["user_http"] = File.Exists(custom) ? File.ReadAllText(custom) : "",
             ["sites"] = body.ToString(),
         });
@@ -130,7 +134,7 @@ public static partial class NginxConfig
             ["nginx_dir"] = Validation.ConfigPath(plan.Nginx.Directory),
             ["profile"] = Indent(site.Profile.Nginx),
             ["user"] = Indent(user),
-            ["fallback"] = site.Profile.FrontController ? "/index.php?$args" : "=404",
+            ["fallback"] = site.Profile.Fallback != "" ? site.Profile.Fallback : site.Profile.FrontController ? "/index.php?$args" : "=404",
             ["upstream"] = "vhostel_" + site.Pool.Key,
         });
     }

@@ -1,0 +1,12 @@
+id: typo3
+name: TYPO3
+category: cms
+description: System dla dużych serwisów firmowych
+homepage: https://typo3.org
+php: "8.2"
+database: mysql
+docroot: public
+profile: typo3
+package: typo3/cms-base-distribution
+files:
+  - to: public/FIRST_INSTALL

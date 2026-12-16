@@ -1,0 +1,14 @@
+id: prestashop
+priority: 50
+detect: ["classes/PrestaShopAutoload.php", "config/defines.inc.php"]
+frontController: true
+nginx: |
+  rewrite ^/api/?(.*)$ /webservice/dispatcher.php?url=$1 last;
+  rewrite ^/(\d)(-[\w-]+)?/.+\.(jpg|webp|avif)$ /img/p/$1/$1$2.$3 last;
+  rewrite ^/(\d)(\d)(-[\w-]+)?/.+\.(jpg|webp|avif)$ /img/p/$1/$2/$1$2$3.$4 last;
+  rewrite ^/(\d)(\d)(\d)(-[\w-]+)?/.+\.(jpg|webp|avif)$ /img/p/$1/$2/$3/$1$2$3$4.$5 last;
+  rewrite ^/(\d)(\d)(\d)(\d)(-[\w-]+)?/.+\.(jpg|webp|avif)$ /img/p/$1/$2/$3/$4/$1$2$3$4$5.$6 last;
+  rewrite ^/(\d)(\d)(\d)(\d)(\d)(-[\w-]+)?/.+\.(jpg|webp|avif)$ /img/p/$1/$2/$3/$4/$5/$1$2$3$4$5$6.$7 last;
+  rewrite ^/(\d)(\d)(\d)(\d)(\d)(\d)(-[\w-]+)?/.+\.(jpg|webp|avif)$ /img/p/$1/$2/$3/$4/$5/$6/$1$2$3$4$5$6$7.$8 last;
+  rewrite ^/(\d)(\d)(\d)(\d)(\d)(\d)(\d)(-[\w-]+)?/.+\.(jpg|webp|avif)$ /img/p/$1/$2/$3/$4/$5/$6/$7/$1$2$3$4$5$6$7$8.$9 last;
+  rewrite ^/c/([\w.-]+)/.+\.(jpg|webp|avif)$ /img/c/$1.$2 last;

@@ -1,0 +1,13 @@
+id: mediawiki
+name: MediaWiki
+category: wiki
+description: Silnik Wikipedii
+homepage: https://www.mediawiki.org
+php: "8.3"
+database: mysql
+profile: php
+sources:
+  - type: html-index
+    url: https://repo.packagist.org/p2/mediawiki/core.json
+    pattern: '"version":"(\d+\.\d+\.\d+)"'
+    download: 'https://releases.wikimedia.org/mediawiki/{line}/mediawiki-{version}.zip'

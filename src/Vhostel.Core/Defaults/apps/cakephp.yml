@@ -1,0 +1,10 @@
+id: cakephp
+name: CakePHP
+category: framework
+description: Framework z gotowymi konwencjami
+homepage: https://cakephp.org
+php: "8.2"
+database: optional
+docroot: webroot
+profile: front
+package: cakephp/app

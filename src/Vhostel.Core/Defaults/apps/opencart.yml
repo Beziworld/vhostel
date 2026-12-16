@@ -1,0 +1,18 @@
+id: opencart
+name: OpenCart
+category: shop
+description: Prosty sklep internetowy
+homepage: https://www.opencart.com
+php: "8.1"
+database: mysql
+profile: opencart
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/opencart/opencart/releases?per_page=30
+    pattern: '^opencart-[\d.]+\.zip$'
+root: upload
+files:
+  - from: config-dist.php
+    to: config.php
+  - from: admin/config-dist.php
+    to: admin/config.php

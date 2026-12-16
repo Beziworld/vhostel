@@ -1,0 +1,8 @@
+id: kirby
+name: Kirby
+category: cms
+description: System treści w plikach, do nauki bez licencji
+homepage: https://getkirby.com
+php: "8.3"
+profile: front
+package: getkirby/starterkit

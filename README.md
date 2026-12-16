@@ -6,6 +6,10 @@ Local PHP environment for Windows. Every site has its own PHP version, its own s
 
 - **PHP 5.6 to 8.6**, many versions at once, downloaded from php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin and Adminer**, downloaded from their vendors
+- **Ready applications**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony and over 30 more, or any Composer package
+- **Composer** built in: installed with PHP, available in the terminal of every site and as buttons in its settings
+- **Databases**: import, export and backups
+- **Updates** of PHP, databases and the program itself, also across several release lines
 - **Share a site** on the internet through ngrok
 - **AI agents** can manage the program through MCP, with an access level you choose
 - **Standard ports stay free**: the program uses its own address `127.77.0.1`
@@ -26,6 +30,8 @@ PHP versions, databases and settings are stored in the `environment` subdirector
 3. Add the domain to the `hosts` file and trust the local certificate. Windows asks for permission each time.
 
 Without an entry in `hosts` a site opens at its own IP address, shown in its settings. An application that stores its domain in its configuration, such as WordPress, may still redirect to the domain.
+
+To avoid the permission prompt for every new domain, turn on the local DNS in **Diagnostics**. Windows asks once, and later domains ending with `.test` work immediately while Vhostel is running.
 
 ### Site directory and root folder
 
@@ -58,7 +64,7 @@ A later layer wins. The program does not overwrite your files.
 |---|---|
 | Global | `vhostel.yml`, `config/php/php.ini`, `config/nginx/http.conf` |
 | PHP line | `config/php/8.5.ini` |
-| Site | `sites/<domain>.yml` |
+| Site | `sites/<domain>.yml`, `sites/<domain>.php.ini` |
 | Service | `services/<name>.yml` |
 | nginx templates | `templates/nginx.conf.tpl`, `templates/site.conf.tpl`, `templates/httpd.conf.tpl` |
 
@@ -91,6 +97,37 @@ Every service can be started, stopped, restarted and added to autostart separate
 
 Redis has no official release for Windows. Vhostel uses Memurai Developer, which redis.io recommends. Its license covers development and testing only.
 
+### Import, export and backups
+
+The window of a database has the **Copies** tab. Import accepts `.sql`, `.sql.gz` and `.zip`. Vhostel makes a copy before an import, a restore and a deletion, and stores it in `environment/backups`.
+
+## Ready applications
+
+**Add site**, then **New application**. Vhostel downloads the application from its authors, downloads the PHP version it needs, creates a database and fills in the configuration where the application allows it. The remaining steps are done in the installer of the application.
+
+Own applications are described in `environment/apps/<name>.yml`, in the same format as the files in `src/Vhostel.Core/Defaults/apps`.
+
+Sites of XAMPP, Laragon and WampServer can be added with one click. Their files stay where they are. Databases have to be exported there and imported here.
+
+## Updates
+
+| What | How |
+|---|---|
+| Newer release in the same line, e.g. PHP 8.4.1 to 8.4.9 | **Versions**, Updates. Sites keep their line: a site on PHP 7.4 is never offered 8.6 |
+| Newer PHP line for a site | site settings. One line at a time; after each one Vhostel opens the home page and returns to the last working version when it fails |
+| Newer line of MariaDB, MySQL or PostgreSQL | service settings. Databases are exported, loaded into an empty server of the new version and compared. The old data directory stays on disk |
+| Vhostel | **Versions**, Updates. The installer is started only when its SHA-256 checksum matches the published one |
+
+Data files of databases are not compatible between release lines, so Vhostel remembers which version wrote them and refuses to open them with another line.
+
+Vendors are asked for newer versions once a day. Turn it off in the settings or with `updateCheck: false`. Nothing is installed by itself.
+
+## Diagnostics
+
+The **Diagnostics** page checks ports, Microsoft packages, PHP versions, domains, the certificate and free space. It can also exclude the directories of Vhostel and of the sites from Windows Defender scanning. This makes large projects faster, but Defender will not detect malicious files there.
+
+Xdebug is turned on separately for every site and listens for the trigger of the browser extension on port 9003. A site can also have its own Node.js version for the terminal and background processes.
+
 ## Sharing a site
 
 **Share** in the window of a site gives it a public HTTPS address. It needs a free [ngrok](https://ngrok.com) account. The token is stored encrypted for your Windows account.
@@ -122,6 +159,11 @@ vhostel service add redis --name redis-2
 vhostel site server shop.test apache
 vhostel share shop.test
 vhostel composer install                   # with the PHP version of the current project
+vhostel app install drupal --domain portal.test
+vhostel db import mariadb shop D:\shop.sql.gz
+vhostel update all                         # newer releases in the same lines
+vhostel upgrade site shop.test 8.5         # newer PHP line, step by step
+vhostel doctor
 ```
 
 ## Adding versions

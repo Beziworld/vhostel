@@ -1,0 +1,8 @@
+id: dokuwiki
+priority: 50
+detect: ["doku.php", "inc/init.php"]
+frontController: false
+nginx: |
+  location ~ ^/(data|conf|bin|inc|vendor)/ {
+      return 404;
+  }

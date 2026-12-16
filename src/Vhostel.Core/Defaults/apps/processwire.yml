@@ -1,0 +1,13 @@
+id: processwire
+name: ProcessWire
+category: cms
+description: System treści z prostym API
+homepage: https://processwire.com
+php: "8.0"
+database: mysql
+profile: processwire
+sources:
+  - type: html-index
+    url: https://api.github.com/repos/processwire/processwire/tags?per_page=20
+    pattern: '"name":\s*"(3\.\d+\.\d+)"'
+    download: 'https://github.com/processwire/processwire/archive/refs/tags/{version}.zip'

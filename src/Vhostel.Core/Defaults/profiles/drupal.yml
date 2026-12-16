@@ -1,0 +1,9 @@
+id: drupal
+priority: 50
+detect: ["web/core/lib/Drupal.php"]
+docroot: web
+frontController: true
+nginx: |
+  location ~* \.(engine|inc|install|make|module|profile|po|sh|.*sql|theme|twig|tpl(\.php)?|xtmpl|yml)$ {
+      return 404;
+  }

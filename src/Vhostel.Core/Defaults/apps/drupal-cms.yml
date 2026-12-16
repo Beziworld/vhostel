@@ -1,0 +1,10 @@
+id: drupal-cms
+name: Drupal CMS
+category: cms
+description: Drupal z gotowymi funkcjami dla redakcji
+homepage: https://new.drupal.org/drupal-cms
+php: "8.5"
+database: mysql
+docroot: web
+profile: drupal
+package: drupal/cms

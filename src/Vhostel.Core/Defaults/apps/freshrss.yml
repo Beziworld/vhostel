@@ -1,0 +1,13 @@
+id: freshrss
+name: FreshRSS
+category: tool
+description: Czytnik kanałów RSS
+homepage: https://freshrss.org
+php: "8.2"
+docroot: p
+profile: php
+sources:
+  - type: html-index
+    url: https://api.github.com/repos/FreshRSS/FreshRSS/releases?per_page=30
+    pattern: '"tag_name":\s*"(?<tag>v?(?<version>\d+(?:\.\d+)+))"'
+    download: 'https://github.com/FreshRSS/FreshRSS/archive/refs/tags/{tag}.zip'

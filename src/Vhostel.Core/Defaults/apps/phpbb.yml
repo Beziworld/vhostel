@@ -1,0 +1,14 @@
+id: phpbb
+name: phpBB
+category: forum
+description: Klasyczne forum dyskusyjne
+homepage: https://www.phpbb.com
+php: "7.2"
+database: mysql
+profile: phpbb
+sources:
+  - type: html-index
+    url: https://version.phpbb.com/phpbb/versions.json
+    pattern: '"current":\s*"((?:3\.[3-9]|[4-9]\.\d+)\.\d+)"'
+    download: 'https://download.phpbb.com/pub/release/{line}/{version}/phpBB-{version}.zip'
+    checksum: 'https://download.phpbb.com/pub/release/{line}/{version}/phpBB-{version}.zip.sha256'

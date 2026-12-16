@@ -84,8 +84,86 @@ internal sealed class Bridge(Home home, MainWindow window)
                 await Databases.CreateAsync(home, Databases.Running(home, Text("service")), Text("name"));
                 return null;
             case "dropDatabase":
-                await Databases.DropAsync(home, Databases.Running(home, Text("service")), Text("name"));
+                return await Backups.DropAsync(home, Databases.Running(home, Text("service")), Text("name"));
+            case "backups":
+                return Backups.List(home, Text("service"), Text("name"));
+            case "backupDatabase":
+                return await Backups.CreateAsync(home, Databases.Running(home, Text("service")), Text("name"));
+            case "restoreDatabase":
+                return await Backups.RestoreAsync(home, Databases.Running(home, Text("service")), Text("name"), Text("file"));
+            case "removeBackup":
+                Backups.Remove(home, Text("service"), Text("name"), Text("file"));
                 return null;
+            case "exportDatabase":
+                if (PickExport(Text("name")) is not { } export)
+                {
+                    return null;
+                }
+
+                await Backups.ExportAsync(home, Databases.Running(home, Text("service")), Text("name"), export);
+                return export;
+            case "importDatabase":
+                if (PickImport() is not { } import)
+                {
+                    return null;
+                }
+
+                await Backups.ImportAsync(home, Databases.Running(home, Text("service")), Text("name"), import);
+                return import;
+
+            case "apps":
+                return home.LoadApps().Values.Select(app => new { app.Id, app.Name, app.Category, description = Tr(app.Description), app.Homepage, app.Php, app.Database, composer = app.Package != "" });
+            case "suggestApp":
+                var proposal = Validation.Domain(Text("domain"));
+                return AppCatalog.SuggestPath(home, proposal);
+            case "installApp":
+                return await InstallAppAsync(new AppRequest(Text("app"), Text("path"), Text("domain")) { Package = Text("package"), Php = Text("php"), DatabaseServer = Text("database") });
+
+            case "updates":
+                return await new Updates(home, CommandLineTool).CheckAsync(args.GetProperty("force").GetBoolean());
+            case "applyUpdate":
+                return await ApplyUpdateAsync(Text("component"), Text("installed"));
+            case "updateProgram":
+                await new Updates(home, CommandLineTool).InstallProgramAsync(text => Log("program", text), percent => Report("program", percent));
+                window.Invoke(Application.Exit);
+                return null;
+            case "upgradePaths":
+                return Text("kind") == "site" ? await Upgrade("").SitePathsAsync(Text("name")) : await Upgrade("").ServicePathsAsync(Text("name"));
+            case "upgrade":
+                return Text("kind") == "site" ? await Upgrade("upgrade").UpgradeSiteAsync(Text("name"), Text("line")) : await Upgrade("upgrade").UpgradeServiceAsync(Text("name"), Text("line"));
+
+            case "diagnose":
+                return await Diagnostics.RunAsync(home);
+            case "defenderPaths":
+                return Defender.Proposed(home);
+            case "defender":
+                await Task.Run(() => _operations.SetDefender(args.GetProperty("value").GetBoolean(), CommandLineTool));
+                return null;
+            case "dns":
+                await Task.Run(() => _operations.SetDns(args.GetProperty("value").GetBoolean(), CommandLineTool));
+                return await ReloadAsync();
+            case "foundSites":
+                return await Task.Run(() => SiteImport.Find(home, SiteImport.Locate()));
+            case "foundSitesIn":
+                return PickFolder(Tr("Wskaż katalog XAMPP, Laragon albo WampServer")) is { } installation ? await Task.Run(() => SiteImport.Find(home, [installation])) : null;
+            case "importSites":
+                foreach (var site in args.GetProperty("sites").EnumerateArray())
+                {
+                    _operations.AddSite(site.GetProperty("path").GetString()!, site.GetProperty("domain").GetString(), docroot: site.GetProperty("docroot").GetString(), server: site.GetProperty("server").GetString()!);
+                }
+
+                return await ReloadAsync();
+            case "composer":
+                await Task.Run(() => Composer.RunForSiteAsync(home, Site(Text("domain")), Text("command"), Text("package"), text => Log("composer", text)));
+                return null;
+            case "installComposer":
+                return await Composer.EnsureAsync(home, new RuntimeStore(home).Resolve("php", home.LoadSettings().Php));
+            case "setXdebug":
+                await _operations.SetXdebugAsync(Text("domain"), args.GetProperty("value").GetBoolean(), _ => { });
+                return await ReloadAsync();
+            case "setNode":
+                _operations.SetNode(Text("domain"), Text("version"));
+                return await ReloadAsync();
             case "siteData":
                 return new { detected = AppSettings.Database(Site(Text("domain")).Path), suggestion = Databases.Suggest(Text("domain")) };
             case "linkDatabase":
@@ -167,6 +245,11 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "saveSite":
                 _operations.SaveSite(Text("domain"), Text("text"));
                 return await ReloadAsync();
+            case "siteIni":
+                return _operations.SiteIni(Text("domain"));
+            case "saveSiteIni":
+                await Task.Run(() => _operations.SaveSiteIni(Text("domain"), Text("text")));
+                return await ReloadAsync();
             case "effective":
                 return _operations.EffectiveConfig(Text("domain"));
 
@@ -202,6 +285,12 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "setIdle":
                 _operations.SetIdle(int.Parse(Text("minutes")));
                 return await ReloadAsync();
+            case "setDefaultPhp":
+                _operations.SetDefaultPhp(Text("version"));
+                return await ReloadAsync();
+            case "setUpdateCheck":
+                _operations.SetUpdateCheck(args.GetProperty("value").GetBoolean());
+                return null;
             case "setLanguage":
                 _operations.SetLanguage(Text("code"));
                 window.ApplyLanguage();
@@ -237,22 +326,22 @@ internal sealed class Bridge(Home home, MainWindow window)
         {
             home = home.Root, running = snapshot is not null, snapshot, runtimes, autostart = Operations.Autostart, profiles = home.LoadProfiles().Keys,
             packages = SystemPackage.All.Select(package => new { package.Id, package.Name, purpose = Tr(package.Purpose), installed = package.IsInstalled() }),
-            components = Components(),
+            components = Components(), composer = Composer.Installed(home).Select(tool => tool.Version),
         };
         try
         {
             var settings = home.LoadSettings();
-            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
+            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
             return new
             {
                 common, sites, services = ServiceList(), webAutostart = settings.WebAutostart, missingHosts = _operations.MissingHosts(), staleHosts = _operations.StaleHosts(), trusted = new Certificates(home).IsTrusted(),
-                defaultPhp = settings.Php, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
+                dns = LocalDns.IsRegistered(settings.Address, settings.Tld), settings.Tld, settings.UpdateCheck, defaultPhp = settings.Php, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
             };
         }
         catch (VhostelException exception)
         {
             // A broken file must not hide the rest of the interface, which is needed to repair it.
-            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, defaultPhp = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
+            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, dns = false, tld = "test", updateCheck = false, defaultPhp = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
         }
     }
 
@@ -285,6 +374,41 @@ internal sealed class Bridge(Home home, MainWindow window)
 
     private void Report(string key, int percent) =>
         window.Post(JsonSerializer.Serialize(new { @event = "progress", key, percent }, Json));
+
+    /** <summary>Passes a line of output of a long operation to the interface.</summary> */
+    private void Log(string key, string text) =>
+        window.Post(JsonSerializer.Serialize(new { @event = "log", key, text }, Json));
+
+    private async Task<object> InstallAppAsync(AppRequest request)
+    {
+        var catalog = new AppCatalog(home, CommandLineTool, text => Log("app", text), percent => Report("app", percent));
+        var result = await Task.Run(() => catalog.InstallAsync(request));
+        await ReloadAsync();
+        return result;
+    }
+
+    private async Task<object> ApplyUpdateAsync(string component, string installed)
+    {
+        var updates = new Updates(home, CommandLineTool);
+        var update = (await updates.CheckAsync(false)).Components.Find(item => item.Component == component && item.Installed == installed)
+            ?? throw new VhostelException("Ta wersja jest już aktualna.");
+        var warnings = await updates.ApplyAsync(update, _ => { }, percent => Report(component + installed, percent));
+        return new { warning = warnings.Count == 0 ? null : string.Join('\n', warnings) };
+    }
+
+    private Upgrades Upgrade(string key) => new(home, CommandLineTool, text => Log(key, text), percent => Report(key, percent));
+
+    private string? PickExport(string database) => window.Invoke(() =>
+    {
+        using var dialog = new SaveFileDialog { Title = Tr("Zapisz bazę do pliku"), FileName = database + ".sql", Filter = "SQL|*.sql|SQL (gzip)|*.sql.gz" };
+        return dialog.ShowDialog(window) == DialogResult.OK ? dialog.FileName : null;
+    });
+
+    private string? PickImport() => window.Invoke(() =>
+    {
+        using var dialog = new OpenFileDialog { Title = Tr("Wskaż plik SQL"), Filter = "SQL|*.sql;*.sql.gz;*.gz;*.zip" };
+        return dialog.ShowDialog(window) == DialogResult.OK ? dialog.FileName : null;
+    });
 
     private object? Uninstall(string store)
     {
@@ -339,7 +463,7 @@ internal sealed class Bridge(Home home, MainWindow window)
         var pool = Plan.BuildPool(home, home.LoadSettings(), new RuntimeStore(home), site);
         pool.WriteIni(home);
         var start = new ProcessStartInfo("powershell.exe", "-NoLogo") { UseShellExecute = false, WorkingDirectory = site.Path };
-        foreach (var (key, value) in pool.ProcessEnvironment(home))
+        foreach (var (key, value) in pool.ProcessEnvironment(home).Concat(Composer.Environment(home)))
         {
             start.Environment[key] = value;
         }

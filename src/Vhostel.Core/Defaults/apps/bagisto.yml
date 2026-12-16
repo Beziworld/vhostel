@@ -1,0 +1,10 @@
+id: bagisto
+name: Bagisto
+category: shop
+description: Sklep na Laravelu
+homepage: https://bagisto.com
+php: "8.4"
+database: mysql
+docroot: public
+profile: laravel
+package: bagisto/bagisto

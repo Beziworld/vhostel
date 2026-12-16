@@ -1,0 +1,11 @@
+id: dokuwiki
+name: DokuWiki
+category: wiki
+description: Wiki w plikach, bez bazy danych
+homepage: https://www.dokuwiki.org
+php: "8.2"
+profile: dokuwiki
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/dokuwiki/dokuwiki/releases?per_page=30
+    pattern: '^dokuwiki-[\w-]+\.zip$'

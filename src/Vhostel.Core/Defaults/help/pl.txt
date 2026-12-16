@@ -14,6 +14,8 @@ Strony
   vhostel site docroot <domena> public   root folder widoczny w przeglądarce ("." to katalog strony)
   vhostel site server <domena> nginx|apache|nginx+apache   apache obsługuje pliki .htaccess
   vhostel site autostart <domena> on|off   czy usługi i procesy strony startują z Vhostelem
+  vhostel site node <domena> 24    wersja Node.js w terminalu i procesach strony ("-" to wersja z Windows)
+  vhostel site xdebug <domena> on|off   debugowanie na porcie 9003
   vhostel site edit <domena>       otwarcie pliku ustawień
   vhostel site config <domena>     wynikowy php.ini i konfiguracja nginx
   vhostel site remove <domena>     usunięcie strony z Vhostela (pliki projektu zostają)
@@ -31,6 +33,23 @@ Bazy danych
   vhostel db list <usługa>
   vhostel db create <usługa> <nazwa>
   vhostel db drop <usługa> <nazwa> --yes
+  vhostel db export <usługa> <nazwa> <plik.sql|plik.sql.gz>
+  vhostel db import <usługa> <nazwa> <plik.sql|.sql.gz|.zip>
+  vhostel db backup <usługa> <nazwa>      kopia w katalogu backups
+  vhostel db backups <usługa> <nazwa>     lista kopii
+  vhostel db restore <usługa> <nazwa> <kopia> --yes
+
+Aplikacje
+  vhostel app list                 katalog aplikacji
+  vhostel app install <id albo pakiet Composera> [--domain blog.test] [--path D:\www\blog] [--php 8.5] [--database usługa|-]
+  vhostel scan [katalog] [--add]   strony z XAMPP, Laragon i WampServer
+
+Aktualizacje
+  vhostel update                   co ma nowszą wersję
+  vhostel update all | <składnik>  aktualizacja w tej samej linii, np. 8.4.1 do 8.4.9
+  vhostel update self              nowsza wersja Vhostela
+  vhostel upgrade site <domena> 8.5        nowsza linia PHP, krok po kroku ze sprawdzaniem strony
+  vhostel upgrade service <nazwa> 9.7      nowsza linia bazy z przeniesieniem danych
 
 Udostępnianie strony w internecie (ngrok)
   vhostel install ngrok
@@ -53,6 +72,9 @@ Pakiety Windows
 
 System
   vhostel hosts                    wpisanie domen do pliku hosts (zgoda administratora)
+  vhostel doctor                   sprawdzenie portów, wersji, domen i certyfikatu
+  vhostel dns on|off               lokalny DNS zamiast pliku hosts (jedna zgoda administratora)
+  vhostel defender on|off          wyłączenie katalogów Vhostela i stron ze skanowania
   vhostel trust | untrust          zaufanie lokalnym certyfikatom HTTPS
 
 Narzędzia z wersją PHP bieżącego projektu

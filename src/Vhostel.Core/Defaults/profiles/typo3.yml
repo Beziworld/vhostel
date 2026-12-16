@@ -1,0 +1,9 @@
+id: typo3
+priority: 50
+detect: ["vendor/typo3/cms-core", "public/index.php"]
+docroot: public
+frontController: true
+nginx: |
+  location /typo3/ {
+      try_files $uri $uri/ /index.php$is_args$args;
+  }

@@ -14,7 +14,7 @@ fallbackHttpsPort: 8443
 # Końcówka domen proponowana przy dodawaniu strony.
 tld: test
 
-# Wersje domyślne, np. "8.5". Puste pole oznacza najnowszą zainstalowaną.
+# Wersje domyślne, np. "8.5". Puste pole wypełni się przy dodaniu drugiej wersji, żeby strony nie zmieniły PHP same.
 php: ""
 nginx: ""
 
@@ -27,6 +27,9 @@ phpIdleMinutes: 10
 
 # Uruchamianie nginx i PHP razem z Vhostelem. Usługi mają własne ustawienie autostart.
 webAutostart: true
+
+# Sprawdzanie raz dziennie, czy wydawcy mają nowsze wersje. Nic nie instaluje się samo.
+updateCheck: true
 
 # Dodatkowe rozszerzenia PHP dla wszystkich stron. Minus wyłącza, np. "-gd".
 extensions: []
