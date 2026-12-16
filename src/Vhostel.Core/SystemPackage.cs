@@ -19,7 +19,7 @@ public sealed record SystemPackage(string Id, string Name, string Purpose, strin
     public static IReadOnlyList<SystemPackage> All { get; } =
     [
         new("vc14", "Microsoft Visual C++ 2015-2022 x64", "PHP 7.0 i nowsze, MariaDB, MySQL",
-            "https://aka.ms/vs/17/release/vc_redist.x64.exe", "/install /quiet /norestart", HasCurrentRuntime),
+            "https://aka.ms/vc14/vc_redist.x64.exe", "/install /quiet /norestart", HasCurrentRuntime),
         new("vc2012", "Microsoft Visual C++ 2012 x64", "PHP 5.6",
             "https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe", "/install /quiet /norestart",
             () => File.Exists(Path.Combine(Environment.SystemDirectory, "msvcr110.dll"))),

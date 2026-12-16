@@ -29,6 +29,11 @@ public static partial class Validation
             throw new VhostelException($"Nieznany język {settings.Language}. Dostępne: {string.Join(", ", Codes)}");
         }
 
+        if (!McpServer.Levels.Contains(settings.Mcp))
+        {
+            throw new VhostelException($"Nieznana wartość mcp: {settings.Mcp}. Dostępne: {string.Join(", ", McpServer.Levels)}");
+        }
+
         if (settings.PhpIdleMinutes is < 0 or > 1440)
         {
             throw new VhostelException("phpIdleMinutes musi mieścić się w zakresie 0-1440.");
@@ -85,6 +90,11 @@ public static partial class Validation
         if (site.Isolate && site.Allow.Prepend(site.Path).FirstOrDefault(path => !Path.IsPathFullyQualified(path) || path.Contains(';')) is { } entry)
         {
             throw new VhostelException($"{origin}: izolacja wymaga pełnych ścieżek bez średnika: {entry}");
+        }
+
+        if (site.Server != "" && !ApacheConfig.Servers.Contains(site.Server))
+        {
+            throw new VhostelException($"{origin}: nieznany serwer {site.Server}. Dostępne: {string.Join(", ", ApacheConfig.Servers)}");
         }
 
         ConfigPath(site.Path);

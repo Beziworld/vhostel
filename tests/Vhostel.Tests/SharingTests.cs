@@ -1,0 +1,204 @@
+using System.Text.Json;
+using Vhostel.Core;
+
+namespace Vhostel.Tests;
+
+public sealed class SharingTests : IDisposable
+{
+    private readonly string _root = Path.Combine(AppContext.BaseDirectory, "share-" + Guid.NewGuid().ToString("N"));
+    private readonly Home _home;
+    private readonly Operations _operations;
+
+    public SharingTests()
+    {
+        _home = new Home(_root);
+        _operations = new Operations(_home);
+        AddRuntime("php", "8.4.1");
+        AddRuntime("nginx", "1.29.0");
+    }
+
+    public void Dispose() => Directory.Delete(_root, true);
+
+    [Fact]
+    public void Public_address_is_read_from_the_agent()
+    {
+        Assert.Equal("https://a.ngrok-free.app", Tunnel.ParseAddress("""{"tunnels":[{"public_url":"http://a"},{"public_url":"https://a.ngrok-free.app"}]}"""));
+        Assert.Null(Tunnel.ParseAddress("""{"tunnels":[]}"""));
+    }
+
+    [Fact]
+    public void Token_is_stored_encrypted_and_validated()
+    {
+        const string token = "2abcDEF_0123456789abcdefghijkl";
+        Assert.Throws<VhostelException>(() => Tunnel.Token(_home));
+        Assert.Throws<VhostelException>(() => Tunnel.SaveToken(_home, "ngrok config add-authtoken x"));
+
+        Tunnel.SaveToken(_home, $" {token}\r\n");
+
+        Assert.Equal(token, Tunnel.Token(_home));
+        Assert.DoesNotContain(token, File.ReadAllText(Path.Combine(_home.Root, "config", "ngrok.token")));
+    }
+
+    [Theory]
+    [InlineData(".env", "DB_HOST=127.77.0.1\nDB_PORT=3307\nDB_DATABASE=\"shop\"\n", "127.77.0.1", 3307)]
+    [InlineData("wp-config.php", "<?php\ndefine( 'DB_NAME', 'shop' );\ndefine( 'DB_HOST', '127.77.0.1:3308' );\n", "127.77.0.1", 3308)]
+    [InlineData("configuration.php", "<?php\nclass JConfig {\n\tpublic $host = 'localhost';\n\tpublic $db = 'shop';\n}\n", "localhost", 3306)]
+    public void Configured_database_of_an_application_is_recognized(string file, string content, string host, int port)
+    {
+        var project = Directory.CreateDirectory(Path.Combine(_root, "project")).FullName;
+        Assert.Null(AppSettings.Database(project));
+        File.WriteAllText(Path.Combine(project, file), content);
+
+        Assert.Equal(new AppDatabase(file, host, port, "shop"), AppSettings.Database(project));
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, true, false)]
+    public void Assigned_service_starts_only_for_a_site_that_needs_it(bool service, bool site, bool enabled, bool expected)
+    {
+        var config = new ServiceConfig { Name = "mariadb", Autostart = service };
+        SiteConfig[] sites = [new() { Domain = "a.test", DatabaseServer = "mariadb", Autostart = site, Enabled = enabled }, new() { Domain = "b.test", RedisServer = "redis" }];
+
+        Assert.Equal(expected, Services.StartsAutomatically(config, sites));
+        Assert.Equal(service, Services.StartsAutomatically(config, []));
+    }
+
+    [Fact]
+    public void Missing_key_is_added_after_the_document_marker()
+    {
+        Assert.Equal("---\nmcp: \"read\"\ntld: test\n", Home.SetScalar("---\ntld: test\n", "mcp", "read"));
+        Assert.Equal("mcp: \"read\"\ntld: test\n", Home.SetScalar("tld: test\n", "mcp", "read"));
+    }
+
+    [Fact]
+    public async Task Bad_arguments_do_not_end_the_agent_connection()
+    {
+        _operations.SetMcp("manage");
+        var server = new McpServer(_home, "vhostel.exe");
+        Assert.Contains("\"isError\":true", await server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_site","arguments":{"path":""}}}"""));
+        Assert.Contains("\"isError\":true", await server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_log","arguments":{"name":"a.log","lines":99999999999}}}"""));
+
+        File.WriteAllText(_home.SettingsFile, "mcp: [");
+        Assert.Contains("\"tools\":[]", await server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}"""));
+    }
+
+    [Fact]
+    public void Checksum_is_found_among_other_algorithms()
+    {
+        var sha256 = new string('A', 64);
+        var source = new Uri("https://example.test/a.txt");
+        Assert.Equal(sha256, RuntimeStore.ParseChecksum($"SHA1:\n{new string('B', 40)}\nSHA256:\n{sha256}\nSHA512:\n{new string('C', 128)}\n", source));
+        Assert.Throws<VhostelException>(() => RuntimeStore.ParseChecksum(new string('C', 128), source));
+    }
+
+    [Fact]
+    public void Apache_site_requires_the_server_and_is_forwarded_by_nginx()
+    {
+        var project = Directory.CreateDirectory(Path.Combine(_root, "wp")).FullName;
+        File.WriteAllText(Path.Combine(project, ".htaccess"), "RewriteEngine On\n");
+        Assert.Equal("apache", Plan.RecommendServer(project, "wordpress"));
+        Assert.Equal("nginx", Plan.RecommendServer(project, "laravel"));
+        Assert.Throws<VhostelException>(() => _operations.AddSite(project, "wp.test", server: "apache"));
+
+        AddRuntime("apache", "2.4.72");
+        _operations.AddSite(project, "wp.test", server: "apache");
+        _home.CreateSite(new SiteConfig { Domain = "plain.test", Path = project });
+        var plan = Plan.Build(_home);
+        var ports = new FrontPorts(80, 443) { Apache = (8060, 8061) };
+        var pools = plan.Sites.Select(site => site.Pool).DistinctBy(pool => pool.Key).ToDictionary(pool => pool.Key, _ => new[] { 9001, 9002 });
+
+        var nginx = NginxConfig.Site(_home, plan, plan.Sites.Single(site => site.Site.Domain == "wp.test"), ports, null);
+        var apache = ApacheConfig.Main(_home, plan, ports, new FrontPorts(8060, 8061), pools, new Certificates(_home));
+
+        Assert.Contains("http://127.77.0.1:8060", nginx);
+        Assert.DoesNotContain("@apache", nginx);
+        _operations.SetServer("wp.test", "nginx+apache");
+        plan = Plan.Build(_home) with { Shared = "wp.test" };
+        var hybrid = NginxConfig.Site(_home, plan, plan.ApacheSites.Single(), ports, null);
+        Assert.DoesNotContain("@apache", hybrid);
+        hybrid = NginxConfig.Site(_home, plan with { Shared = "" }, plan.ApacheSites.Single(), ports, null);
+        Assert.Contains("try_files $uri @apache", hybrid);
+        Assert.DoesNotContain("real_ip_header", hybrid);
+        hybrid = NginxConfig.Site(_home, plan, plan.ApacheSites.Single(), ports, null);
+        Assert.Contains("real_ip_header X-Forwarded-For", hybrid);
+        Assert.DoesNotContain("{{", hybrid);
+        Assert.Contains("AllowOverride All", apache);
+        Assert.Contains("BalancerMember \"fcgi://127.77.0.1:9002\"", apache);
+        Assert.DoesNotContain("plain.test", apache);
+        Assert.DoesNotContain("{{", apache.Replace("%{", ""));
+        Assert.DoesNotContain("{{", nginx);
+        Assert.Throws<VhostelException>(() => _operations.SaveSite("wp.test", $"path: '{project}'\nserver: iis\n"));
+    }
+
+    [Fact]
+    public async Task Agent_sees_only_tools_of_its_level_and_cannot_raise_it()
+    {
+        var server = new McpServer(_home, "vhostel.exe");
+        Assert.Empty(await ToolsAsync(server));
+
+        _operations.SetMcp("read");
+        var read = await ToolsAsync(server);
+        Assert.Contains("status", read);
+        Assert.DoesNotContain("add_site", read);
+        Assert.True(await FailsAsync(server, "remove_site", new { domain = "a.test" }));
+        Assert.False(await FailsAsync(server, "status", new { }));
+
+        Services.Save(_home, new ServiceConfig { Name = "mariadb", Component = "mariadb", Password = "Qw3rty-zxc" });
+        Assert.DoesNotContain("Qw3rty-zxc", await server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_service_config","arguments":{"service":"mariadb"}}}"""));
+
+        File.WriteAllText(_home.ServiceFile("mariadb"), "component: mariadb\npassword: |-\n  Qw3rty-zxc\nconfig: |\n  requirepass Qw3rty-zxc\n  port = 1\n");
+        var service = await server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_service_config","arguments":{"service":"mariadb"}}}""");
+        Assert.DoesNotContain("Qw3rty-zxc", service);
+        Assert.Contains("port = 1", service);
+
+        File.WriteAllText(Path.Combine(_home.Sites, "env.test.yml"), $"domain: env.test\npath: '{_root}'\nenv:\n  APP_KEY: Qw3rty-zxc\n");
+        var site = await server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_site_config","arguments":{"domain":"env.test"}}}""");
+        Assert.DoesNotContain("Qw3rty-zxc", site);
+        Assert.Contains("APP_KEY", site);
+        File.Delete(Path.Combine(_home.Sites, "env.test.yml"));
+
+        _operations.SetMcp("full");
+        Assert.Contains("share_site", await ToolsAsync(server));
+        var settings = File.ReadAllText(_home.SettingsFile);
+        Assert.True(await FailsAsync(server, "save_settings", new { yaml = Home.SetScalar(settings, "mcp", "manage") }));
+        Assert.True(await FailsAsync(server, "read_log", new { name = "..\\vhostel.yml" }));
+        Assert.Throws<VhostelException>(() => _operations.SetMcp("root"));
+    }
+
+    [Fact]
+    public async Task Agent_protocol_answers_one_document_per_line()
+    {
+        var output = new StringWriter { NewLine = "\n" };
+        await new McpServer(_home, "vhostel.exe").RunAsync(new StringReader("""
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
+            {"jsonrpc":"2.0","method":"notifications/initialized"}
+            not json
+            {"jsonrpc":"2.0","id":"x","method":"unknown"}
+            """), output);
+
+        var lines = output.ToString().TrimEnd('\n').Split('\n').Select(line => JsonDocument.Parse(line).RootElement).ToList();
+        Assert.Equal(3, lines.Count);
+        Assert.Equal("2025-06-18", lines[0].GetProperty("result").GetProperty("protocolVersion").GetString());
+        Assert.Equal(-32700, lines[1].GetProperty("error").GetProperty("code").GetInt32());
+        Assert.Equal("x", lines[2].GetProperty("id").GetString());
+    }
+
+    private static async Task<JsonElement> AskAsync(McpServer server, string method, object parameters) =>
+        JsonDocument.Parse((await server.HandleAsync(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method, @params = parameters })))!).RootElement.GetProperty("result");
+
+    private static async Task<List<string?>> ToolsAsync(McpServer server) =>
+        (await AskAsync(server, "tools/list", new { })).GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToList();
+
+    private static async Task<bool> FailsAsync(McpServer server, string name, object arguments) =>
+        (await AskAsync(server, "tools/call", new { name, arguments })).GetProperty("isError").GetBoolean();
+
+    private void AddRuntime(string id, string version)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_home.Runtimes, id, version)).FullName;
+        Directory.CreateDirectory(Path.Combine(directory, "ext"));
+        File.WriteAllText(Path.Combine(directory, "vhostel-runtime.yml"), $"id: {id}\nversion: \"{version}\"\n");
+    }
+}

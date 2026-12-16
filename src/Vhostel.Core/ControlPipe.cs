@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Security.Principal;
 using System.Text;
@@ -13,7 +14,8 @@ public static class ControlPipe
     /** <summary>Prefix of a response to a command that succeeded only partially.</summary> */
     public const string Warning = "WARNING ";
 
-    private const int Listeners = 4;
+    private const int Listeners = 16;
+    private static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(60);
 
     private static string Name(Home home) => "vhostel-" + home.Key;
 
@@ -37,13 +39,13 @@ public static class ControlPipe
                 await pipe.WriteAsync(Encoding.UTF8.GetBytes(response), cancel);
                 pipe.WaitForPipeDrain();
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
             {
                 return;
             }
-            catch (Exception exception) when (exception is IOException or TimeoutException)
+            catch (Exception)
             {
-                // A client that disconnects or stays silent must not stop the supervisor.
+                // Nothing that happens to a single request may stop the supervisor; the client sees an empty response.
             }
         }
     }
@@ -68,24 +70,45 @@ public static class ControlPipe
     public static async Task<string?> RequestAsync(Home home, string command)
     {
         var response = await SendAsync(home, command);
-        return response is not null && response.StartsWith(Failure, StringComparison.Ordinal)
-            ? throw new VhostelException(response[Failure.Length..])
-            : response;
+        return response switch
+        {
+            "" => throw new VhostelException("Vhostel przerwał połączenie przed odpowiedzią. Szczegóły są w dzienniku vhostel.log."),
+            _ when response?.StartsWith(Failure, StringComparison.Ordinal) == true => throw new VhostelException(response[Failure.Length..]),
+            _ => response,
+        };
     }
 
-    /** <summary>Sends a command; returns null when no supervisor is running.</summary> */
-    public static async Task<string?> SendAsync(Home home, string command)
+    /**
+     * <summary>
+     * Sends a command; returns null when no supervisor is running. Periodic status queries pass
+     * wait: false and treat a supervisor that is still starting the same way.
+     * </summary>
+     */
+    public static async Task<string?> SendAsync(Home home, string command, bool wait = true)
     {
         await using var pipe = new NamedPipeClientStream(".", Name(home), PipeDirection.InOut, PipeOptions.Asynchronous);
-        try
+        for (var watch = Stopwatch.StartNew(); ;)
         {
-            await pipe.ConnectAsync(300);
-            RequireOwnServer(pipe);
+            try
+            {
+                await pipe.ConnectAsync(300);
+                break;
+            }
+            catch (TimeoutException) when (!wait || !Supervisor.IsRunning(home))
+            {
+                return null;
+            }
+            catch (TimeoutException)
+            {
+                // The supervisor is starting, stopping or busy with other requests.
+                if (watch.Elapsed > BusyTimeout)
+                {
+                    throw new VhostelException("Vhostel jest zajęty i nie odpowiada. Spróbuj ponownie za chwilę.");
+                }
+            }
         }
-        catch (TimeoutException)
-        {
-            return null;
-        }
+
+        RequireOwnServer(pipe);
 
         await pipe.WriteAsync(Encoding.UTF8.GetBytes(command + "\n"));
         using var reader = new StreamReader(pipe, Encoding.UTF8);

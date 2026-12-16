@@ -47,6 +47,13 @@ public sealed record SitePlan(SiteConfig Site, Profile Profile, Pool Pool, strin
 /** <summary>The complete desired state computed from configuration files.</summary> */
 public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sites, List<string> Problems)
 {
+    /** <summary>Domain of the site reachable through the public tunnel, or an empty text.</summary> */
+    public string Shared { get; init; } = "";
+
+    public Runtime? Apache { get; init; }
+
+    public IEnumerable<SitePlan> ApacheSites => Sites.Where(site => site.Site.UsesApache);
+
     public Runtime Nginx => Server ?? throw new VhostelException("Brak nginx. Pobierz go w zakładce Wersje albo poleceniem: vhostel install nginx");
 
     public IEnumerable<Pool> Pools => Sites.Select(site => site.Pool).DistinctBy(pool => pool.Key);
@@ -73,7 +80,10 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
 
         var addresses = DirectAddresses(sites.Select(site => site.Site.Domain), settings.Address);
         sites = [.. sites.Select(site => site with { DirectAddress = addresses[site.Site.Domain] })];
-        return new Plan(settings, store.List("nginx").Count == 0 ? null : store.Resolve("nginx", settings.Nginx), sites, problems);
+        return new Plan(settings, store.List("nginx").Count == 0 ? null : store.Resolve("nginx", settings.Nginx), sites, problems)
+        {
+            Apache = store.List(ApacheConfig.Server).FirstOrDefault(),
+        };
     }
 
     /** <summary>Derives addresses from domain names, so that they stay the same when other sites come and go.</summary> */
@@ -127,6 +137,11 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
             throw new VhostelException($"Katalog nie istnieje: {site.Path}");
         }
 
+        if (site.UsesApache && store.List(ApacheConfig.Server).Count == 0)
+        {
+            throw new VhostelException("Brak serwera Apache. Pobierz go w zakładce Usługi albo poleceniem: vhostel install apache");
+        }
+
         var profile = site.Profile == ""
             ? DetectProfile(profiles.Values, site.Path)
             : profiles.GetValueOrDefault(site.Profile) ?? throw new VhostelException($"Nieznany profil {site.Profile}. Dostępne: {string.Join(", ", profiles.Keys)}");
@@ -158,6 +173,15 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
     public static List<string> PublicDirectories(string path) =>
         [.. new[] { ".", "public", "web", "public_html", "htdocs", "www", "webroot", "pub", "html" }
             .Where(name => new[] { "index.php", "index.html" }.Any(file => File.Exists(Path.Combine(path, name, file))))];
+
+    /**
+     * <summary>
+     * Recommends Apache for projects with their own rules in .htaccess. Laravel and Symfony ship such a file
+     * as well, but their profiles already contain the same rules for nginx.
+     * </summary>
+     */
+    public static string RecommendServer(string documentRoot, string profile) =>
+        profile is not ("laravel" or "symfony") && File.Exists(Path.Combine(documentRoot, ".htaccess")) ? ApacheConfig.Server : "nginx";
 
     public static Profile DetectProfile(IEnumerable<Profile> profiles, string path) =>
         profiles.OrderBy(profile => profile.Priority)

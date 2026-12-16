@@ -238,6 +238,12 @@ public sealed class RuntimeStore(Home home)
         return [.. candidates.Where((_, index) => published[index])];
     }
 
+    /** <summary>Finds the SHA-256 checksum in a file that may list other algorithms as well.</summary> */
+    public static string ParseChecksum(string text, Uri source) =>
+        Regex.Match(text, @"\b[0-9A-Fa-f]{64}\b") is { Success: true } match
+            ? match.Value
+            : throw new VhostelException($"Plik {source} nie zawiera sumy SHA-256.");
+
     private static async Task<string> GetTextAsync(Uri url)
     {
         try
@@ -261,7 +267,7 @@ public sealed class RuntimeStore(Home home)
         }
 
         RequirePackages(recipe, offer.Version);
-        var expected = offer.Checksum is null ? offer.Sha256 : (await GetTextAsync(offer.Checksum)).Split(' ')[0].Trim();
+        var expected = offer.Checksum is null ? offer.Sha256 : ParseChecksum(await GetTextAsync(offer.Checksum), offer.Checksum);
         var archive = Path.Combine(home.Run, $"download-{Guid.NewGuid():N}.zip");
         try
         {
@@ -343,7 +349,7 @@ public sealed class RuntimeStore(Home home)
         var temporary = target + ".tmp";
         try
         {
-            var expected = (await GetTextAsync(RequireHttps(checksumUrl))).Split(' ')[0].Trim();
+            var expected = ParseChecksum(await GetTextAsync(RequireHttps(checksumUrl)), RequireHttps(checksumUrl));
             var actual = await DownloadAsync(RequireHttps(url), temporary);
             if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
             {
@@ -533,7 +539,7 @@ public sealed class RuntimeStore(Home home)
         {
             Timeout = TimeSpan.FromMinutes(10),
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Vhostel/0.1");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Vhostel/0.2");
         return client;
     }
 }

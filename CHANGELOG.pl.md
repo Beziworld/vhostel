@@ -2,6 +2,26 @@
 
 Numery wersji są zgodne z [Semantic Versioning](https://semver.org/lang/pl/).
 
+## [0.2.0] - 2026-12-16
+
+### Dodane
+
+- Kreator nowej strony: projekt, serwer i PHP, baza i Redis, podsumowanie.
+- Apache dla stron z plikami `.htaccess`. Przed nim stoi nginx jako reverse proxy, który może sam wydawać pliki statyczne.
+- Baza danych i Redis w ustawieniach strony: tworzenie, przypisanie, dane połączenia, otwieranie w phpMyAdminie i Adminerze.
+- Udostępnianie strony w internecie przez ngrok.
+- Serwer MCP dla agentów AI z czterema poziomami dostępu.
+- Autostart strony: przypisana baza lub Redis startuje z Vhostelem tylko wtedy, gdy potrzebuje jej któraś strona.
+- Polecenia `vhostel share`, `vhostel mcp` i `vhostel site server`.
+
+### Naprawione
+
+- Błąd w pliku jednej strony nie blokuje już startu baz i innych usług.
+- Błędy i przerwane żądania są zgłaszane, zamiast wyglądać jak sukces.
+- Przerwane pierwsze uruchomienie serwera baz nie zostawia już uszkodzonych danych.
+- Zmiana czasu bezczynności PHP nie przerywa pracy stron, a proces PHP po awarii wraca po przeładowaniu.
+- Pełny dysk lub zablokowany plik dziennika nie zatrzymuje już działającej usługi.
+
 ## [0.1.0] - 2026-12-16
 
 Pierwsze wydanie publiczne.
@@ -34,4 +54,5 @@ Pierwsze wydanie publiczne.
 - Instalator pobierający brakujące pakiety Microsoft.
 - Autostart z Windows, ikona stanu przy zegarze i polecenie `vhostel` w terminalu.
 
+[0.2.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.1.0

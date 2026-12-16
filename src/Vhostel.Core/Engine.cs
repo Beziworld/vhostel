@@ -1,13 +1,14 @@
+using System.Diagnostics;
 using System.Text;
 
 namespace Vhostel.Core;
 
 public sealed record SiteSnapshot(string Domain, string Url, string DirectUrl, string Php, string Profile);
 
-/** <summary>State of one process; Kind is web, worker or service.</summary> */
+/** <summary>State of one process; Kind is web, worker, service or tunnel.</summary> */
 public sealed record ProcessSnapshot(string Name, string Kind, string State, int ProcessId, int Restarts, string Error, Endpoint? Endpoint);
 
-public sealed record Snapshot(bool Web, List<SiteSnapshot> Sites, List<ProcessSnapshot> Processes, List<string> Problems);
+public sealed record Snapshot(bool Web, List<SiteSnapshot> Sites, List<ProcessSnapshot> Processes, List<string> Problems, ShareSnapshot? Share = null);
 
 /**
  * <summary>
@@ -23,28 +24,43 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     /** <summary>Name under which nginx and all PHP pools are controlled together.</summary> */
     public const string Web = "web";
 
+    private const string TunnelKind = "tunnel";
+
+    private const int FirstSharePort = 8090;
+    private const string ApacheProblem = "Apache: ";
+    public const int FirstApachePort = 8060;
+
+    private static readonly TimeSpan RetirementTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(15);
 
-    private sealed record RunningPool(int[] Ports, ManagedProcess[] Processes);
+    private sealed record RunningPool(int[] Ports, ManagedProcess[] Processes, int IdleMinutes);
+
+    private sealed record RunningApache(ManagedProcess Process, string Configuration, (int Http, int Https) Ports);
 
     private sealed record Running(string Key, ManagedProcess Process, Endpoint? Endpoint = null);
 
     /** <summary>Everything needed for reporting, replaced as a whole so that readers need no lock.</summary> */
-    private sealed record State(Plan? Plan, FrontPorts? Front, List<(string Kind, ManagedProcess Process, Endpoint? Endpoint)> Active, List<ProcessSnapshot> Idle, List<string> Problems);
+    private sealed record State(Plan? Plan, FrontPorts? Front, List<(string Kind, ManagedProcess Process, Endpoint? Endpoint)> Active, List<ProcessSnapshot> Idle, List<string> Problems, ShareSnapshot? Share = null);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, RunningPool> _pools = [];
     private readonly Dictionary<string, Running> _workers = [];
     private readonly Dictionary<string, Running> _services = [];
-    private readonly Dictionary<string, (bool Run, bool Autostart)> _wanted = [];
+    private readonly Dictionary<string, (bool Run, bool Explicit, bool Autostart)> _wanted = [];
     private readonly List<ProcessSnapshot> _idle = [];
     private readonly Certificates _certificates = new(home);
     private volatile State _state = new(null, null, [], [], []);
     private List<string> _problems = [];
     private ManagedProcess? _nginx;
     private string _nginxDirectory = "";
+    private RunningApache? _apache;
+    private readonly List<Task> _retiring = [];
+    private CancellationTokenSource _hurry = new();
     private FrontPorts? _front;
     private Plan? _plan;
+    private ManagedProcess? _tunnel;
+    private ShareSnapshot? _share;
+    private int _sharePort;
 
     private string CurrentConfig => Path.Combine(home.Generated, "nginx");
 
@@ -89,6 +105,11 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
                 _nginx = null;
                 name = Web;
             }
+            else if (_apache?.Process.Name == name && action == "restart")
+            {
+                await StopApacheAsync();
+                name = Web;
+            }
             else if (_pools.FirstOrDefault(pool => pool.Value.Processes.Any(process => process.Name == name)) is { Value: { } pool } found && action == "restart")
             {
                 await StopPoolsAsync([pool]);
@@ -109,7 +130,8 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
                 throw new VhostelException($"Nie ma usługi {name}. Listę pokaże: vhostel status");
             }
 
-            _wanted[name] = (action != "stop", _wanted.GetValueOrDefault(name).Autostart);
+            _wanted[name] = (action != "stop", true, _wanted.GetValueOrDefault(name).Autostart);
+            VhostelException? failure = null;
             try
             {
                 await ApplyLockedAsync();
@@ -118,11 +140,17 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             {
                 // A faulty site is reported on its own and must not disguise the result for another service.
                 log(Tr($"Błąd: {exception.Message}"));
+                failure = exception;
             }
 
-            if (action != "stop" && _problems.Find(problem => problem.StartsWith(name + ":", StringComparison.Ordinal)) is { } problem)
+            if (action != "stop" && _problems.Find(problem => problem.StartsWith(name == Web ? ApacheProblem : name + ":", StringComparison.Ordinal)) is { } problem)
             {
                 throw new VhostelException(problem);
+            }
+
+            if (action != "stop" && name != Web && !_services.ContainsKey(name) && !_workers.ContainsKey(name))
+            {
+                throw failure ?? new VhostelException($"Nie ma usługi {name}. Listę pokaże: vhostel status");
             }
 
             return action switch { "start" => Tr($"Uruchomiono: {name}."), "stop" => Tr($"Zatrzymano: {name}."), _ => Tr($"Uruchomiono ponownie: {name}.") };
@@ -140,7 +168,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         try
         {
             only = null;
-            foreach (var name in _wanted.Where(item => item.Value is { Run: false, Autostart: true }).Select(item => item.Key).ToArray())
+            foreach (var name in _wanted.Where(item => !item.Value.Run).Select(item => item.Key).ToArray())
             {
                 _wanted.Remove(name);
             }
@@ -151,6 +179,112 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /** <summary>Makes one site reachable from the internet, replacing a previously shared one.</summary> */
+    public async Task<string> ShareAsync(string domain)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            // Only sites added by the user qualify; bundled database panels work without a password.
+            if (_front is null || home.LoadSites().All(site => site.Domain != domain))
+            {
+                throw new VhostelException($"Strona {domain} nie działa, więc nie można jej udostępnić.");
+            }
+
+            var agent = new RuntimeStore(home).Resolve(Tunnel.Component, "");
+            _ = Tunnel.Token(home);
+            await StopTunnelAsync();
+            var settings = home.LoadSettings();
+            _share = new ShareSnapshot(domain, "");
+            _sharePort = Ports.Allocate(settings.Address, FirstSharePort, new HashSet<int>());
+            try
+            {
+                await ApplyLockedAsync();
+                if (_share is null)
+                {
+                    throw new VhostelException($"Strona {domain} nie działa, więc nie można jej udostępnić.");
+                }
+
+                if (_plan!.ApacheSites.Any(site => site.Site.Domain == domain) && _apache is not { Process.IsAlive: true })
+                {
+                    throw new VhostelException($"Strona {domain} nie działa, więc nie można jej udostępnić.");
+                }
+
+                (_tunnel, var url) = await Tunnel.OpenAsync(home, agent, settings.Address, _sharePort);
+                _share = new ShareSnapshot(domain, url);
+                PublishState();
+                _ = CleanUpAfterAsync(_tunnel);
+                return Tr($"Strona {domain} jest dostępna pod adresem {url}");
+            }
+            catch
+            {
+                await StopTunnelAsync();
+                await ApplyLockedAsync();
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<string> StopSharingAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            await StopTunnelAsync();
+            await ApplyLockedAsync();
+            return Tr("Zakończono udostępnianie.");
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /** <summary>Withdraws the public entry point when the tunnel ends on its own.</summary> */
+    private async Task CleanUpAfterAsync(ManagedProcess tunnel)
+    {
+        await tunnel.Finished;
+        try
+        {
+            await _gate.WaitAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_tunnel == tunnel)
+            {
+                await StopTunnelAsync();
+                await ApplyLockedAsync();
+            }
+        }
+        catch (VhostelException)
+        {
+            // The problem has been logged and stays visible in the state.
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task StopTunnelAsync()
+    {
+        _share = null;
+        if (_tunnel is not null)
+        {
+            await _tunnel.DisposeAsync();
+            _tunnel = null;
         }
     }
 
@@ -170,6 +304,11 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             text.AppendLine($"{process.Name,-40} {Describe(process.State),-12} PID {process.ProcessId,-7} {Tr("wznowienia")}: {process.Restarts,-3} {endpoint} {process.Error}".TrimEnd());
         }
 
+        if (snapshot.Share is { } share)
+        {
+            text.AppendLine(Tr($"Strona {share.Domain} jest dostępna pod adresem {share.Url}"));
+        }
+
         foreach (var problem in snapshot.Problems)
         {
             text.AppendLine(Tr($"Problem: {problem}"));
@@ -187,7 +326,8 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             : [];
         var processes = state.Active.Select(item => new ProcessSnapshot(
             item.Process.Name, item.Kind, item.Process.State.ToString().ToLowerInvariant(), item.Process.ProcessId, item.Process.Restarts, item.Process.Error, item.Endpoint));
-        return new Snapshot(state.Front is not null, sites, [.. processes, .. state.Idle], state.Problems);
+        return new Snapshot(state.Front is not null, sites, [.. processes, .. state.Idle], state.Problems,
+            state.Active.Any(item => item is { Kind: TunnelKind, Process.IsAlive: true }) ? state.Share : null);
     }
 
     public static string Url(SiteConfig site, FrontPorts ports)
@@ -199,7 +339,8 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     public async ValueTask DisposeAsync()
     {
         await _gate.WaitAsync();
-        await Task.WhenAll(Active().Select(item => item.Process.DisposeAsync().AsTask()));
+        await _hurry.CancelAsync();
+        await Task.WhenAll(Active().Select(item => item.Process.DisposeAsync().AsTask()).Concat(_retiring));
         _gate.Dispose();
     }
 
@@ -208,9 +349,10 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         var web = _pools.Values.SelectMany(pool => pool.Processes);
         return
         [
-            .. (_nginx is null ? web : web.Prepend(_nginx)).Select(process => (Web, process, (Endpoint?)null)),
+            .. new[] { _nginx, _apache?.Process }.OfType<ManagedProcess>().Concat(web).Select(process => (Web, process, (Endpoint?)null)),
             .. _services.Values.Select(item => ("service", item.Process, item.Endpoint)),
             .. _workers.Values.Select(item => ("worker", item.Process, (Endpoint?)null)),
+            .. new[] { _tunnel }.OfType<ManagedProcess>().Select(process => (TunnelKind, process, (Endpoint?)null)),
         ];
     }
 
@@ -227,6 +369,12 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             Services.Publish(home, [.. _services.Values.Select(item => item.Endpoint!)]);
 
             var plan = Plan.Build(home);
+            if (_share is not null && (_tunnel is { IsAlive: false } || AddressChanged(settings) || !IsWanted(Web, settings.WebAutostart) || plan.Sites.All(site => site.Site.Domain != _share.Domain)))
+            {
+                await StopTunnelAsync();
+            }
+
+            plan = plan with { Shared = _share?.Domain ?? "" };
             _problems.AddRange(plan.Problems);
             await SynchroniseWorkersAsync(plan);
             if (!IsWanted(Web, settings.WebAutostart))
@@ -247,19 +395,26 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         finally
         {
             _problems.ForEach(problem => log(Tr($"Problem: {problem}")));
-            _state = new State(_plan, _front, Active(), [.. _idle], _problems);
+            PublishState();
         }
     }
+
+    private void PublishState() => _state = new State(_plan, _front, Active(), [.. _idle], _problems, _share);
 
     /** <summary>Decides whether an item runs: an explicit command wins over its autostart setting.</summary> */
     private bool IsWanted(string name, bool autostart, bool followChanges = false)
     {
         if (!_wanted.TryGetValue(name, out var entry) || (followChanges && entry.Autostart != autostart))
         {
-            entry = (only is null ? autostart : name == only, autostart);
+            entry = (only is null ? autostart : name == only, false, autostart);
+        }
+        else if (autostart && entry is { Explicit: false, Autostart: false })
+        {
+            // Something started to need the item. The opposite change does not stop what already runs.
+            entry.Run = true;
         }
 
-        _wanted[name] = (entry.Run, autostart);
+        _wanted[name] = entry with { Autostart = autostart };
         return entry.Run;
     }
 
@@ -268,6 +423,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         var store = new RuntimeStore(home);
         var recipes = home.LoadRecipes();
         var services = home.LoadServices();
+        var sites = home.LoadValidSites();
         foreach (var name in _services.Keys.Except(services.Select(service => service.Name)).ToArray())
         {
             await _services[name].Process.DisposeAsync();
@@ -280,12 +436,12 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             var running = _services.GetValueOrDefault(service.Name);
             try
             {
-                var wanted = IsWanted(service.Name, service.Autostart);
+                var wanted = IsWanted(service.Name, Services.StartsAutomatically(service, sites));
                 var definition = Services.Definition(recipes, service);
                 var runtime = store.Resolve(service.Component, service.Version);
                 var address = service.Address == "" ? settings.Address : service.Address;
                 var key = Home.Hash(string.Join('\n', runtime.Directory, address, service.Port, service.WebPort, service.Password, service.Args, service.Config, Home.Serialize(definition)));
-                if (wanted && running?.Key == key)
+                if (wanted && running?.Key == key && running.Process.State != ProcessState.Failed)
                 {
                     continue;
                 }
@@ -341,20 +497,112 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             _nginx = null;
         }
 
+        await StopApacheAsync();
         await StopPoolsAsync(_pools.Values);
         _pools.Clear();
         _front = null;
     }
 
-    private async Task ApplyWebAsync(Plan plan)
+    private async Task StopApacheAsync()
     {
-        if (_plan is { Settings.PhpIdleMinutes: var idle } && idle != plan.Settings.PhpIdleMinutes)
+        if (_apache is not null)
         {
-            // Pools keep the setting from their start, therefore the change requires new ones.
-            await StopPoolsAsync(_pools.Values);
-            _pools.Clear();
+            await _apache.Process.DisposeAsync();
+            _apache = null;
         }
 
+        await FinishRetiringAsync();
+    }
+
+    /**
+     * <summary>
+     * Starts Apache with a changed configuration next to the running one, on ports of its own, so that
+     * a server that fails to start never replaces a working one. Returns null when no site needs Apache.
+     * </summary>
+     */
+    private async Task<RunningApache?> StartApacheAsync(Plan plan, FrontPorts front, Dictionary<string, int[]> pools)
+    {
+        if (!plan.ApacheSites.Any())
+        {
+            return null;
+        }
+
+        string Render((int Http, int Https) own) =>
+            ApacheConfig.Main(home, plan, front, new FrontPorts(own.Http, own.Https), pools, _certificates);
+
+        if (_apache is { Process.IsAlive: true } current && Render(current.Ports) == current.Configuration)
+        {
+            return current;
+        }
+
+        var address = plan.Settings.Address;
+        // nginx may not have bound its ports yet.
+        var taken = new HashSet<int> { front.Http, front.Https, _sharePort };
+        var ports = (Http: Ports.Allocate(address, FirstApachePort, taken), Https: Ports.Allocate(address, FirstApachePort, taken));
+        var text = Render(ports);
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(home.Generated, "apache")).FullName, $"httpd-{ports.Http}.conf");
+        File.WriteAllText(file, text);
+        var program = Path.Combine(plan.Apache!.Directory, "Apache24", "bin", "httpd.exe");
+        var arguments = $"-f \"{Validation.ConfigPath(file)}\"";
+        var (code, output) = RuntimeStore.Execute(program, "-t " + arguments, home.Run);
+        if (code != 0)
+        {
+            throw new VhostelException($"Apache odrzucił konfigurację, poprzednia pozostaje bez zmian:\n{output}");
+        }
+
+        var process = new ManagedProcess(
+            new ProcessSpec("apache", program, arguments, home.Run, new Dictionary<string, string>(), RestartPolicy.Always) { Graceful = true },
+            Path.Combine(home.Logs, "apache.log"));
+        try
+        {
+            await Ports.WaitUntilOpenAsync(address, ports.Http, StartTimeout, () => process.IsAlive, "Apache");
+        }
+        catch
+        {
+            await process.DisposeAsync();
+            throw;
+        }
+
+        return new RunningApache(process, text, ports);
+    }
+
+    /** <summary>Lets replaced processes finish their requests without delaying other commands.</summary> */
+    private void Retire(IEnumerable<ManagedProcess> processes, Func<bool> isBusy)
+    {
+        var token = _hurry.Token;
+        ManagedProcess[] old = [.. processes];
+        _retiring.RemoveAll(task => task.IsCompleted);
+        _retiring.Add(Task.Run(async () =>
+        {
+            try
+            {
+                // nginx needs a moment to direct new requests to the replacement.
+                await Task.Delay(1000, token);
+                for (var watch = Stopwatch.StartNew(); isBusy() && watch.Elapsed < RetirementTimeout;)
+                {
+                    await Task.Delay(250, token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The web server is being stopped, so nothing is left to wait for.
+            }
+
+            await Task.WhenAll(old.Select(process => process.DisposeAsync().AsTask()));
+        }));
+    }
+
+    private async Task FinishRetiringAsync()
+    {
+        await _hurry.CancelAsync();
+        await Task.WhenAll(_retiring);
+        _retiring.Clear();
+        _hurry.Dispose();
+        _hurry = new CancellationTokenSource();
+    }
+
+    private async Task ApplyWebAsync(Plan plan)
+    {
         var restartNginx = _nginx is not { IsAlive: true } || _nginxDirectory != plan.Nginx.Directory || AddressChanged(plan.Settings);
         if (restartNginx && _nginx is not null)
         {
@@ -368,7 +616,8 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
                 Ports.Choose(address, plan.Settings.HttpPort, plan.Settings.FallbackHttpPort, log),
                 Ports.Choose(address, plan.Settings.HttpsPort, plan.Settings.FallbackHttpsPort, log))
             : _front;
-
+        front = front with { Share = _sharePort };
+        RunningApache? apache = null;
         var started = new Dictionary<string, RunningPool>();
         try
         {
@@ -376,20 +625,39 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             await Task.WhenAll(started.SelectMany(pool => pool.Value.Ports.Select((port, index) =>
                 Ports.WaitUntilOpenAsync(address, port, StartTimeout, () => pool.Value.Processes[index].IsAlive, pool.Value.Processes[index].Name))));
 
-            var ports = _pools.Concat(started).ToDictionary(pool => pool.Key, pool => pool.Value.Ports);
+            var ports = _pools.Where(pool => !started.ContainsKey(pool.Key)).Concat(started).ToDictionary(pool => pool.Key, pool => pool.Value.Ports);
+            try
+            {
+                apache = await StartApacheAsync(plan, front, ports);
+            }
+            catch (VhostelException exception) when (_nginx is null || _apache is not { Process.IsAlive: true })
+            {
+                // Without a working predecessor to keep, sites served by nginx alone must not suffer.
+                _problems.Add(ApacheProblem + exception.Message);
+            }
+
+            front = front with { Apache = apache?.Ports ?? (FirstApachePort, FirstApachePort + 1) };
             PublishNginxConfig(plan, front, ports);
         }
         catch
         {
+            if (apache is not null && apache != _apache)
+            {
+                await apache.Process.DisposeAsync();
+            }
+
             await StopPoolsAsync(started.Values);
             throw;
         }
 
+        var replaced = started.Keys.Where(_pools.ContainsKey).Select(key => _pools[key]).ToList();
         foreach (var (key, pool) in started)
         {
             _pools[key] = pool;
         }
 
+        var previous = _apache;
+        _apache = apache;
         if (restartNginx)
         {
             _nginx = new ManagedProcess(
@@ -403,19 +671,28 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             RunNginx(plan.Nginx, NginxArguments(CurrentConfig) + " -s reload");
         }
 
+        if (previous is not null && previous != apache)
+        {
+            Retire([previous.Process], () => false);
+        }
+
         _front = front;
         _plan = plan;
-        await RemoveUnusedPoolsAsync(plan);
+        RemoveUnusedPools(plan, replaced);
     }
 
     private bool AddressChanged(Settings settings) =>
         _plan is { Settings: var old } && (old.Address, old.HttpPort, old.HttpsPort, old.FallbackHttpPort, old.FallbackHttpsPort)
             != (settings.Address, settings.HttpPort, settings.HttpsPort, settings.FallbackHttpPort, settings.FallbackHttpsPort);
 
+    /** <summary>Pools keep the idle time from their start; a failed one would never answer again.</summary> */
+    private static bool IsOutdated(RunningPool pool, Settings settings) =>
+        pool.IdleMinutes != settings.PhpIdleMinutes || pool.Processes.Any(process => process.State == ProcessState.Failed);
+
     private void StartPools(Plan plan, Dictionary<string, RunningPool> started)
     {
-        var taken = _pools.Values.SelectMany(pool => pool.Ports).ToHashSet();
-        foreach (var pool in plan.Pools.Where(pool => !_pools.ContainsKey(pool.Key)))
+        var taken = _pools.Values.SelectMany(pool => pool.Ports).Append(_sharePort).ToHashSet();
+        foreach (var pool in plan.Pools.Where(pool => !_pools.TryGetValue(pool.Key, out var running) || IsOutdated(running, plan.Settings)))
         {
             pool.WriteIni(home);
             var env = pool.ProcessEnvironment(home);
@@ -437,7 +714,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
                     Path.Combine(home.Logs, $"php-cgi-{pool.Key[..6]}-{index + 1}.log"));
             }
 
-            started[pool.Key] = new RunningPool(ports, processes);
+            started[pool.Key] = new RunningPool(ports, processes, plan.Settings.PhpIdleMinutes);
         }
     }
 
@@ -453,7 +730,11 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         var address = plan.Settings.Address;
         var spare = new FrontPorts(
             Ports.Allocate(address, plan.Settings.FirstPoolPort, taken),
-            Ports.Allocate(address, plan.Settings.FirstPoolPort, taken));
+            Ports.Allocate(address, plan.Settings.FirstPoolPort, taken))
+        {
+            Share = Ports.Allocate(address, plan.Settings.FirstPoolPort, taken),
+            Apache = front.Apache,
+        };
         var next = Path.Combine(home.Generated, "nginx-next");
         if (Directory.Exists(next))
         {
@@ -484,21 +765,19 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         }
     }
 
-    private async Task RemoveUnusedPoolsAsync(Plan plan)
+    private void RemoveUnusedPools(Plan plan, List<RunningPool> replaced)
     {
         var used = plan.Pools.Select(pool => pool.Key).ToHashSet();
-        var unused = _pools.Where(pool => !used.Contains(pool.Key)).ToArray();
-        if (unused.Length == 0)
-        {
-            return;
-        }
-
-        // Requests accepted before the switch get a moment to finish.
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
-        await StopPoolsAsync(unused.Select(pool => pool.Value));
-        foreach (var (key, _) in unused)
+        foreach (var (key, pool) in _pools.Where(pool => !used.Contains(pool.Key)).ToArray())
         {
             _pools.Remove(key);
+            replaced.Add(pool);
+        }
+
+        var address = plan.Settings.Address;
+        foreach (var pool in replaced)
+        {
+            Retire(pool.Processes, () => pool.Ports.Any(port => Ports.HasClients(address, port)));
         }
     }
 
@@ -519,9 +798,9 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
                     known.Add(spec.Name);
                     var env = string.Join('\n', spec.Env.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}={pair.Value}"));
                     var key = Home.Hash($"{spec.Arguments}|{spec.Directory}|{spec.Restart}|{env}");
-                    var wanted = IsWanted(spec.Name, process.Autostart, followChanges: true);
+                    var wanted = IsWanted(spec.Name, process.Autostart && site.Site.Autostart, followChanges: site.Site.Autostart);
                     var running = _workers.GetValueOrDefault(spec.Name);
-                    if (wanted && running?.Key == key)
+                    if (wanted && running?.Key == key && running.Process.State != ProcessState.Failed)
                     {
                         continue;
                     }

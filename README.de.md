@@ -6,6 +6,8 @@ Lokale PHP-Umgebung für Windows. Jede Website hat ihre eigene PHP-Version, eige
 
 - **PHP 5.6 bis 8.6**, viele Versionen gleichzeitig, heruntergeladen von php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin und Adminer**, heruntergeladen von den Herstellern
+- **Website im Internet zeigen** über ngrok
+- **KI-Agenten** können das Programm über MCP verwalten, mit der von Ihnen gewählten Zugriffsstufe
 - **Standardports bleiben frei**: Das Programm verwendet die eigene Adresse `127.77.0.1`
 - **Geringer Speicherbedarf**: PHP ruht, wenn es keine Zugriffe auf die Websites gibt
 - **Isolierung**: PHP einer Website liest und schreibt Dateien nur in ihrem Verzeichnis
@@ -36,6 +38,18 @@ Der Root-Ordner muss im Website-Verzeichnis liegen. Bei aktiver Isolierung, dem 
 
 Die Isolierung schützt vor Versehen und einfachen Angriffen, ist aber keine Sandbox. Programme, die PHP mit `exec()` startet, haben die Rechte Ihres Windows-Kontos. Befehle, die Sie selbst ausführen, etwa `vhostel composer`, sind nicht beschränkt.
 
+## nginx oder Apache
+
+Standardmäßig liefert nginx jede Website aus. Wählen Sie Apache für ein Projekt, das `.htaccess`-Dateien verwendet: im Assistenten oder in den Einstellungen der Website. nginx stellt immer Adresse und HTTPS bereit, sodass alle Arten nebeneinander laufen:
+
+| `server` | Wer liefert was |
+|---|---|
+| `nginx` | nginx alles; `.htaccess` wird nicht gelesen |
+| `apache` | nginx als Reverse Proxy, Apache alles; alle `.htaccess`-Regeln wirken |
+| `nginx+apache` | nginx Bilder, CSS, JS und ähnliche Dateien, Apache den Rest; `.htaccess`-Regeln gelten nicht für die von nginx gelieferten Dateien |
+
+Das Apache-Projekt veröffentlicht keine Dateien für Windows. Vhostel lädt deshalb den Build von Apache Lounge herunter, auf den httpd.apache.org verweist.
+
 ## Konfiguration
 
 Die spätere Ebene gewinnt. Das Programm überschreibt Ihre Dateien nicht.
@@ -46,7 +60,7 @@ Die spätere Ebene gewinnt. Das Programm überschreibt Ihre Dateien nicht.
 | PHP-Linie | `config/php/8.5.ini` |
 | Website | `sites/<Domain>.yml` |
 | Dienst | `services/<Name>.yml` |
-| nginx-Vorlagen | `templates/nginx.conf.tpl`, `templates/site.conf.tpl` |
+| nginx-Vorlagen | `templates/nginx.conf.tpl`, `templates/site.conf.tpl`, `templates/httpd.conf.tpl` |
 
 ```yaml
 domain: shop.test
@@ -77,6 +91,24 @@ Jeder Dienst lässt sich einzeln starten, stoppen, neu starten und in den Autost
 
 Redis hat keine offizielle Version für Windows. Vhostel verwendet Memurai Developer, das redis.io empfiehlt. Die Lizenz umfasst nur Entwicklung und Tests.
 
+## Website freigeben
+
+**Freigeben** im Fenster einer Website gibt ihr eine öffentliche HTTPS-Adresse. Nötig ist ein kostenloses [ngrok](https://ngrok.com)-Konto. Das Token wird für Ihr Windows-Konto verschlüsselt gespeichert.
+
+Lokale Adressen in Seiten, Weiterleitungen und Cookies werden unterwegs ersetzt, daher funktioniert eine Anwendung mit fester Adresse meist ohne Änderungen. Es kann jeweils eine Website freigegeben werden. phpMyAdmin und Adminer lassen sich nicht freigeben.
+
+## KI-Agent (MCP)
+
+Die Seite **KI-Agent** zeigt, wie Sie Claude Code, Codex, Claude Desktop, Cursor und VS Code verbinden. Der Zugriff ist aus, bis Sie eine Stufe wählen:
+
+| Stufe | Was der Agent darf |
+|---|---|
+| `read` | Status, Konfiguration, Protokolle, Listen der Datenbanken und Redis-Schlüssel |
+| `manage` | auch Websites hinzufügen, Konfiguration ändern, Versionen installieren, Dienste steuern, Datenbanken anlegen |
+| `full` | auch Websites, Dienste und Datenbanken löschen, globale Einstellungen ändern und eine Website freigeben |
+
+Ab der Stufe `manage` kann der Agent Befehle ausführen, weil die Konfiguration einer Website Hintergrundprozesse enthält. Protokolle und Konfiguration gehen an den Anbieter des Modells.
+
 ## Terminal
 
 ```powershell
@@ -87,6 +119,8 @@ vhostel site add D:\Projekte\shop --docroot public
 vhostel install mariadb
 vhostel db create mariadb shop
 vhostel service add redis --name redis-2
+vhostel site server shop.test apache
+vhostel share shop.test
 vhostel composer install                   # mit der PHP-Version des aktuellen Projekts
 ```
 

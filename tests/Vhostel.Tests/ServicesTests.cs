@@ -90,6 +90,82 @@ public sealed class ServicesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Faulty_site_does_not_keep_services_from_starting()
+    {
+        File.WriteAllText(Path.Combine(_home.Sites, "broken.yml"), "domain: [");
+        await using var engine = new Engine(_home, _ => { });
+        await Assert.ThrowsAsync<VhostelException>(engine.ApplyAsync);
+        var first = await WaitAsync(engine, "running");
+
+        await engine.ControlAsync("restart", "fakedb");
+        Assert.NotEqual(first.ProcessId, (await WaitAsync(engine, "running")).ProcessId);
+    }
+
+    [Fact]
+    public async Task Starting_everything_uses_the_current_autostart_setting()
+    {
+        _operations.SetServiceAutostart("fakedb", false);
+        await using var engine = new Engine(_home, _ => { });
+        await engine.ApplyAsync();
+        _operations.SetServiceAutostart("fakedb", true);
+
+        await engine.StartAllAsync();
+
+        await WaitAsync(engine, "running");
+    }
+
+    [Fact]
+    public async Task Enabling_autostart_of_a_site_starts_its_service_but_respects_an_explicit_stop()
+    {
+        var site = Path.Combine(_home.Sites, "a.test.yml");
+        var project = Directory.CreateDirectory(Path.Combine(_root, "project")).FullName;
+        void Save(bool autostart) => File.WriteAllText(site, $"domain: a.test\npath: '{project}'\nenabled: true\nautostart: {(autostart ? "true" : "false")}\ndatabaseServer: fakedb\n");
+        Save(false);
+        await using var engine = new Engine(_home, _ => { });
+        await ApplyServicesAsync(engine);
+        Assert.Equal("stopped", Find(engine).State);
+
+        Save(true);
+        await ApplyServicesAsync(engine);
+        await WaitAsync(engine, "running");
+
+        await engine.ControlAsync("stop", "fakedb");
+        Save(false);
+        await ApplyServicesAsync(engine);
+        Save(true);
+        await ApplyServicesAsync(engine);
+        Assert.Equal("stopped", Find(engine).State);
+    }
+
+    /** <summary>The test environment has no web server, which is reported after the services were handled.</summary> */
+    private static async Task ApplyServicesAsync(Engine engine)
+    {
+        try
+        {
+            await engine.ApplyAsync();
+        }
+        catch (VhostelException)
+        {
+        }
+    }
+
+    [Fact]
+    public async Task Failing_request_is_reported_and_does_not_end_the_channel()
+    {
+        using var stop = new CancellationTokenSource();
+        using var instance = new Mutex(true, "Local\\vhostel-" + _home.Key);
+        var server = ControlPipe.ServeAsync(_home, command => command == "fail" ? throw new UnauthorizedAccessException() : Task.FromResult("ok"), stop.Token);
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            await Assert.ThrowsAsync<VhostelException>(() => ControlPipe.RequestAsync(_home, "fail"));
+        }
+
+        Assert.Equal("ok", await ControlPipe.RequestAsync(_home, "status"));
+        await stop.CancelAsync();
+        await server;
+    }
+
+    [Fact]
     public async Task Occupied_port_is_left_alone_and_the_next_one_is_used()
     {
         using var other = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Parse("127.77.0.1"), 39210);

@@ -70,12 +70,14 @@ const ICONS = {
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   heart: 'M12 20S4 15 4 9a4 4 0 018-1 4 4 0 018 1c0 6-8 11-8 11z',
   star: 'M12 4l2.4 5.2 5.6.7-4.1 3.9 1 5.6L12 16.6l-4.9 2.8 1-5.6L4 9.9l5.6-.7z',
+  share: 'M4 13v7h16v-7M12 15V3M7 8l5-5 5 5',
+  agent: 'M6 9h12v10H6zM12 9V5M12 4v.1M9.5 13v2M14.5 13v2M3 13v3M21 13v3',
   info: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 8v.1',
   db: 'M5 6c0-4 14-4 14 0v12c0 4-14 4-14 0zM5 6c0 4 14 4 14 0M5 12c0 4 14 4 14 0',
 };
 
 const store = reactive({
-  ready: false, state: null, page: sessionStorage.getItem('page') ?? 'home', site: null, busy: {}, progress: {}, toasts: [], adding: false, need: null, editing: null, managing: null, log: '',
+  ready: false, state: null, page: sessionStorage.getItem('page') ?? 'home', site: null, busy: {}, progress: {}, toasts: [], adding: false, need: null, editing: null, managing: null, sharing: '', tab: 'general', log: '',
   theme: localStorage.getItem('theme') || 'dark',
 });
 
@@ -129,6 +131,14 @@ const common = {
     /** Progress of a download; unpacking follows it and reports nothing. */
     stage(key) { const percent = store.progress[key] ?? 0; return percent < 100 ? `${percent}%` : t('rozpakowywanie'); },
     live(domain) { return store.state.common.snapshot?.sites.find((site) => site.domain === domain); },
+    /** Opens a site; services that do not start with the program are started first. */
+    async openSite(site) {
+      if (!site.autostart) {
+        const idle = this.processes.filter((item) => ['stopped', 'failed'].includes(item.state) && ([site.databaseServer, site.redisServer].includes(item.name) || item.name.startsWith(site.domain + '/')));
+        for (const { name } of idle) await act('control' + name, 'control', { action: 'start', name });
+      }
+      if (this.live(site.domain)) act('open', 'openSite', { url: addressOf(this.live(site.domain)) });
+    },
     problem(domain) { return store.state.common.snapshot?.problems.find((text) => text.startsWith(domain + ':')); },
     stateName(state) { return t({ sleeping: 'uśpiony, ruszy przy pierwszym wejściu', running: 'działa', starting: 'startuje', waiting: 'wznawianie', stopped: 'zatrzymany', failed: 'błąd' }[state]); },
   },
@@ -140,14 +150,21 @@ const Toggle = {
   template: `<button class="switch" :class="{ on: modelValue }" role="switch" :aria-checked="modelValue" :aria-label="label" @click="$emit('update:modelValue', !modelValue)"></button>`,
 };
 
-/** Text offered for copying into the configuration of an application. */
-function connection(endpoint) {
+/** Connection details in the form expected by the configuration file of the application. */
+function connection(endpoint, database = '', profile = '') {
   const { scheme, address, port, webPort, password } = endpoint;
+  if (profile === 'wordpress' && ['mysql', 'redis'].includes(scheme)) {
+    const values = scheme === 'mysql'
+      ? { DB_NAME: database, DB_USER: 'root', DB_PASSWORD: password, DB_HOST: `${address}:${port}` }
+      : { WP_REDIS_HOST: address, WP_REDIS_PORT: port, WP_REDIS_DATABASE: +database, ...password && { WP_REDIS_PASSWORD: password } };
+    return Object.entries(values).map(([key, value]) => `define( '${key}', ${typeof value === 'number' ? value : `'${value.replace(/[\\']/g, '\\$&')}'`} );`).join('\n');
+  }
+  const name = database && (scheme === 'redis' ? `\nREDIS_DB=${database}` : `\nDB_DATABASE=${database}`);
   return {
-    mysql: `DB_CONNECTION=mysql\nDB_HOST=${address}\nDB_PORT=${port}\nDB_USERNAME=root\nDB_PASSWORD=${password}`,
-    postgres: `DB_CONNECTION=pgsql\nDB_HOST=${address}\nDB_PORT=${port}\nDB_USERNAME=postgres\nDB_PASSWORD=${password}`,
+    mysql: `DB_CONNECTION=mysql\nDB_HOST=${address}\nDB_PORT=${port}${name}\nDB_USERNAME=root\nDB_PASSWORD=${password}`,
+    postgres: `DB_CONNECTION=pgsql\nDB_HOST=${address}\nDB_PORT=${port}${name}\nDB_USERNAME=postgres\nDB_PASSWORD=${password}`,
     mongodb: `MONGODB_URI=mongodb://${address}:${port}`,
-    redis: `REDIS_HOST=${address}\nREDIS_PORT=${port}`,
+    redis: `REDIS_HOST=${address}\nREDIS_PORT=${port}${name}${password && `\nREDIS_PASSWORD=${password}`}`,
     smtp: `MAIL_MAILER=smtp\nMAIL_HOST=${address}\nMAIL_PORT=${port}`,
   }[scheme] ?? `${address}:${port}${webPort ? ` ${webPort}` : ''}`;
 }
@@ -175,6 +192,8 @@ const ServiceRow = {
     state() { return this.process?.state ?? 'stopped'; },
     active() { return ['sleeping', 'running', 'starting', 'waiting'].includes(this.state); },
     busy() { return store.busy['control' + this.name]; },
+    /** Explains why a stopped service with its own autostart turned on did not start. */
+    waiting() { return this.state === 'stopped' && this.service?.autostart && !this.service.starts ? t`nie startuje sama, autostart wyłączony w: ${this.service.users.join(', ')}` : ''; },
     endpoint() { return this.process?.endpoint; },
     manageable() { return this.state === 'running' && ['mysql', 'postgres', 'redis'].includes(this.endpoint?.scheme); },
     panels() {
@@ -197,6 +216,7 @@ const ServiceRow = {
     <div class="grow"><b class="ell">{{ title }}</b>
       <div v-if="process?.error" class="sub sel" style="color:var(--danger)">{{ process.error }}</div>
       <div v-else-if="endpoint" class="sub mono sel">{{ endpoint.address }}:{{ endpoint.port }}</div>
+      <div v-else-if="waiting" class="sub">{{ waiting }}</div>
       <div v-else class="sub"><slot>{{ process?.processId ? 'PID ' + process.processId : state === 'sleeping' ? stateName(state) : 'nie działa' }}</slot></div></div>
     <span v-if="process?.restarts" class="badge warn">wznowienia: {{ process.restarts }}</span>
     <button v-if="manageable" class="btn sm" @click="manage"><icon name="db"/>{{ endpoint.scheme === 'redis' ? 'Zarządzaj' : 'Bazy danych' }}</button>
@@ -309,7 +329,7 @@ const HomePage = {
           <span class="badge">{{ site.profile }}</span>
           <span class="badge info">PHP {{ live(site.domain)?.php ?? (site.php || 'domyślne') }}</span>
           <button class="btn icon ghost" title="Ustawienia strony" aria-label="Ustawienia strony" @click="store.site = site.domain; store.page = 'sites'"><icon name="cog"/></button>
-          <button class="btn sm" :disabled="!live(site.domain)" @click="act('open', 'openSite', { url: addressOf(live(site.domain)) })"><icon name="open"/>Otwórz</button>
+          <button class="btn sm" :disabled="!live(site.domain)" @click="openSite(site)"><icon name="open"/>Otwórz</button>
         </div>
         <p v-if="!sites.length" class="sub" style="padding:14px 0">Nie ma jeszcze żadnej strony. Wskaż katalog z WordPressem, Joomlą albo dowolnym projektem PHP.</p>
       </div>
@@ -341,19 +361,261 @@ const DocrootField = {
     <small class="sub">Podkatalog, z którego serwer wydaje pliki: <span class="mono sel">{{ full }}</span>. W Laravelu jest to public, a reszta katalogu strony pozostaje niedostępna z przeglądarki.</small></div>`,
 };
 
+/** Choice of the web server of a site, with a download of Apache when it is missing. */
+const ServerField = {
+  mixins: [common],
+  props: ['modelValue', 'recommended'], emits: ['update:modelValue'],
+  computed: {
+    apache() { return store.state.common.runtimes.some((runtime) => runtime.component === 'apache'); },
+    options() { return [['nginx', 'nginx', t('Najszybszy. Nie czyta plików .htaccess.')], ['apache', 'Apache', t('Wszystko obsługuje Apache, więc działają wszystkie reguły .htaccess.')], ['nginx+apache', 'nginx + Apache', t('nginx wydaje obrazy, CSS i JS, resztę Apache. Reguły .htaccess nie obejmują tych plików.')]]; },
+  },
+  methods: {
+    async choose(id) {
+      if (id === this.modelValue) return;
+      if (id !== 'nginx' && !this.apache && !await act('apache', 'install', { component: 'apache', version: '' }, 'Zainstalowano Apache.')) return;
+      this.$emit('update:modelValue', id);
+    },
+  },
+  template: `
+  <div class="field"><span>Serwer WWW</span><div class="choices three">
+    <button v-for="[id, name, note] in options" :key="id" class="choice" :class="{ on: modelValue === id }" :disabled="store.busy.apache" @click="choose(id)">
+      <b>{{ name }}</b><small class="sub">{{ note }}</small>
+      <span class="row state"><span v-if="recommended === id" class="badge ok">zalecany</span><span v-if="id !== 'nginx' && !apache" class="badge"><template v-if="store.busy.apache"><span class="spin"></span>{{ stage('apache') }}</template><template v-else>do pobrania</template></span></span></button></div></div>`,
+};
+
+/** Database and Redis assigned to one site, with everything needed to connect to them. */
+const SiteData = {
+  mixins: [common],
+  props: ['site'],
+  data: () => ({ server: '', name: '', list: null, detected: null, confirming: false, redis: '', number: 0, redisList: null }),
+  computed: {
+    services() { return store.state.services.map((service) => ({ ...service, scheme: store.state.common.components.find((item) => item.id === service.component)?.scheme, endpoint: this.processes.find((item) => item.name === service.name && item.state === 'running')?.endpoint })); },
+    servers() { return this.services.filter((service) => ['mysql', 'postgres'].includes(service.scheme)); },
+    redisServers() { return this.services.filter((service) => service.scheme === 'redis'); },
+    offered() { return store.state.common.components.filter((item) => ['mysql', 'postgres'].includes(item.scheme)); },
+    redisOffer() { return store.state.common.components.find((item) => item.scheme === 'redis'); },
+    endpoint() { return this.servers.find((item) => item.name === this.server)?.endpoint; },
+    redisEndpoint() { return this.redisServers.find((item) => item.name === this.redis)?.endpoint; },
+    database() { return this.list?.find((item) => item.name === this.name); },
+    linked() { return this.site.databaseServer === this.server && this.site.database === this.name; },
+    redisLinked() { return this.site.redisServer === this.redis && this.site.redisDatabase === this.number; },
+    keys() { return this.redisList?.find((item) => item.name === String(this.number))?.items ?? 0; },
+    /** Other sites that keep their keys in the same numbered database. */
+    sharing() { return this.sites.filter((other) => other.domain !== this.site.domain && other.redisServer === this.redis && other.redisDatabase === this.number).map((other) => other.domain).join(', '); },
+    mismatch() { return this.detected && this.endpoint && !(this.detected.host === this.endpoint.address && this.detected.port === this.endpoint.port && this.detected.name === this.name); },
+  },
+  watch: {
+    'site.domain': { immediate: true, handler() { this.open(); } },
+    server() { this.confirming = false; this.load(); },
+    endpoint(now, before) { if (now?.port !== before?.port) this.load(); },
+    redis() { this.loadRedis(); },
+    redisEndpoint(now, before) { if (now?.port !== before?.port) this.loadRedis(); },
+    name() { this.confirming = false; },
+  },
+  methods: {
+    panelsOf,
+    size(bytes) { return bytes < 1048576 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`; },
+    async open() {
+      const { domain } = this.site;
+      const { detected, suggestion } = await host.call('siteData', { domain });
+      if (domain !== this.site.domain) return;
+      this.detected = detected;
+      const matching = detected && this.servers.find((item) => item.endpoint?.address === detected.host && item.endpoint.port === detected.port);
+      this.server = this.site.databaseServer || matching?.name || (this.servers.find((item) => item.endpoint) ?? this.servers[0])?.name || '';
+      this.name = this.site.database || matching && detected.name || suggestion;
+      this.redis = this.site.redisServer || (this.redisServers.find((item) => item.endpoint) ?? this.redisServers[0])?.name || '';
+      this.number = this.site.redisServer ? this.site.redisDatabase : this.unused();
+      this.load(); this.loadRedis();
+    },
+    /** First numbered database that no other site uses; the default configuration offers sixteen. */
+    unused() {
+      const taken = this.sites.filter((other) => other.domain !== this.site.domain && other.redisServer === this.redis).map((other) => other.redisDatabase);
+      return Array.from({ length: 16 }, (_, index) => index).find((index) => !taken.includes(index)) ?? 0;
+    },
+    async load() {
+      this.list = null;
+      if (!this.endpoint) return;
+      const { server } = this;
+      let list = [];
+      try { list = await host.call('databases', { service: server }); } catch (error) { if (server === this.server) toast(error.message, true); }
+      // An answer of a server that is no longer selected would describe the wrong databases.
+      if (server === this.server) this.list = list;
+    },
+    async loadRedis() {
+      this.redisList = null;
+      if (!this.redisEndpoint) return;
+      const { redis } = this;
+      let list = null;
+      try { list = await host.call('databases', { service: redis }); } catch (error) { if (redis === this.redis) toast(error.message, true); }
+      if (redis === this.redis) this.redisList = list;
+    },
+    start(name) { return act('control' + name, 'control', { action: 'start', name }, t`Uruchomiono: ${name}.`); },
+    async install(component) {
+      const key = component.id;
+      if (!await act(key, 'install', { component: component.id, version: '' }, t`Zainstalowano: ${component.name}.`)) return;
+      if (component.scheme === 'redis') this.redis = component.id; else this.server = component.id;
+    },
+    link() { return act('database', 'linkDatabase', { domain: this.site.domain, service: this.server, name: this.name }, 'Przypisano bazę do strony.'); },
+    async create() {
+      // The selection may change while the server works.
+      const { server: service, name, site: { domain } } = this;
+      if (await act('database', 'createDatabase', { service, name })) { await act('database', 'linkDatabase', { domain, service, name }, 'Przypisano bazę do strony.'); this.load(); }
+    },
+    async drop() {
+      if (!this.confirming) { this.confirming = true; return; }
+      this.confirming = false;
+      if (await act('database', 'dropDatabase', { service: this.server, name: this.name }, t`Usunięto bazę ${this.name}.`)) this.load();
+    },
+    linkRedis() { return act('redis', 'linkRedis', { domain: this.site.domain, service: this.redis, database: this.number }, 'Przypisano bazę Redis do strony.'); },
+    /** Creates a Redis server used by this site only. */
+    async ownRedis() {
+      const component = this.redisServers[0].component;
+      const suggestion = await host.call('suggestService', { component });
+      const name = `redis-${this.site.domain.replaceAll('.', '-')}`.slice(0, 41);
+      if (!await act('ownRedis', 'addService', { component, name, version: '', port: suggestion.port }, t`Dodano usługę ${name}.`)) return;
+      this.redis = name; this.number = 0;
+      await this.linkRedis();
+    },
+    manageRedis() { store.managing = { service: this.redis, name: '', database: String(this.number) }; },
+    async copy(endpoint, database) {
+      await navigator.clipboard.writeText(connection(endpoint, database, this.site.profile));
+      toast(this.site.profile === 'wordpress' ? 'Skopiowano wiersze do pliku wp-config.php.' : 'Skopiowano dane połączenia do pliku .env.');
+    },
+  },
+  template: `
+  <div class="grid" style="gap:22px">
+    <section class="field roomy"><span>Baza danych</span>
+      <div v-if="servers.length" class="chips"><button v-for="item in servers" :key="item.name" class="chip" :class="{ on: server === item.name }" @click="server = item.name">{{ item.name }}</button></div>
+      <template v-else><small class="sub">Nie ma jeszcze żadnego serwera baz danych. Pobierz jeden z nich:</small>
+        <div class="chips"><button v-for="item in offered" :key="item.id" class="chip" :disabled="store.busy[item.id]" @click="install(item)"><span v-if="store.busy[item.id]">{{ item.name }} {{ stage(item.id) }}</span><span v-else>{{ item.name }}</span></button></div></template>
+      <div v-if="server && !endpoint" class="notice warn"><icon name="warn"/><span class="grow">Serwer {{ server }} nie działa.</span><button class="btn sm" :disabled="store.busy['control' + server]" @click="start(server)"><icon name="play"/>Uruchom</button></div>
+      <template v-if="endpoint">
+        <div class="row"><input class="input mono" v-model.trim="name" list="site-databases" maxlength="63" spellcheck="false" aria-label="Nazwa bazy"><datalist id="site-databases"><option v-for="item in list" :value="item.name"></option></datalist>
+          <span v-if="!list" class="spin"></span>
+          <button v-else-if="!database" class="btn main-btn" :disabled="!name || store.busy.database" @click="create"><icon name="plus"/>Utwórz bazę</button>
+          <button v-else-if="!linked" class="btn main-btn" :disabled="store.busy.database" @click="link">Przypisz do strony</button>
+          <span v-else class="badge ok"><icon name="check" style="width:13px;height:13px"/>przypisana</span></div>
+        <dl class="facts access">
+          <div><dt>Host</dt><dd class="mono sel">{{ endpoint.address }}</dd></div><div><dt>Port</dt><dd class="mono sel">{{ endpoint.port }}</dd></div>
+          <div><dt>Użytkownik</dt><dd class="mono sel">{{ endpoint.scheme === 'mysql' ? 'root' : 'postgres' }}</dd></div><div><dt>Hasło</dt><dd class="mono sel">{{ endpoint.password || t('puste') }}</dd></div>
+          <div><dt>Baza</dt><dd class="mono sel">{{ name }}</dd></div><div><dt>Rozmiar</dt><dd>{{ database ? size(database.bytes) : t('jeszcze nie istnieje') }}</dd></div></dl>
+        <div class="row wrap">
+          <button class="btn sm" @click="copy(endpoint, name)"><icon name="copy"/>Kopiuj dane</button>
+          <button v-for="panel in panelsOf(endpoint, database ? name : '')" :key="panel.label" class="btn sm" @click="act('open', 'openSite', { url: panel.url })"><icon name="open"/>{{ panel.label }}</button>
+          <button class="btn sm" @click="store.managing = { service: server, name: '' }"><icon name="db"/>Wszystkie bazy</button>
+          <button v-if="database" class="btn sm ghost bad" :disabled="store.busy.database" @click="drop"><icon name="trash"/>{{ confirming ? 'Na pewno, skasuj dane' : 'Usuń bazę' }}</button></div>
+        <div v-if="mismatch" class="notice warn"><icon name="warn"/><span class="grow">W pliku {{ detected.file }} strona ma teraz inną bazę: <b class="mono sel">{{ detected.host }}:{{ detected.port }}, {{ detected.name }}</b>. Aby używała tej, wklej tam skopiowane dane.</span></div>
+      </template></section>
+
+    <section class="field roomy"><span>Redis</span>
+      <div v-if="redisServers.length" class="chips"><button v-for="item in redisServers" :key="item.name" class="chip" :class="{ on: redis === item.name }" @click="redis = item.name">{{ item.name }}</button></div>
+      <div v-else-if="redisOffer" class="row wrap"><button class="btn sm" :disabled="store.busy.redis" @click="install(redisOffer)"><span v-if="store.busy.redis" class="spin"></span><icon v-else name="down"/>Pobierz {{ redisOffer.name }}</button><small class="sub grow">{{ redisOffer.notice }}</small></div>
+      <div v-if="redis && !redisEndpoint" class="notice warn"><icon name="warn"/><span class="grow">Serwer {{ redis }} nie działa.</span><button class="btn sm" :disabled="store.busy['control' + redis]" @click="start(redis)"><icon name="play"/>Uruchom</button></div>
+      <template v-if="redisEndpoint">
+        <div class="row"><label class="row">Numer bazy<input class="input mono" style="width:80px" type="number" min="0" max="15" v-model.number="number"></label><span class="sub grow">klucze: {{ keys }}</span>
+          <button v-if="!redisLinked" class="btn main-btn" :disabled="store.busy.redis" @click="linkRedis">Przypisz do strony</button><span v-else class="badge ok"><icon name="check" style="width:13px;height:13px"/>przypisana</span></div>
+        <small v-if="sharing" class="sub">Tej samej bazy używa też: {{ sharing }}. Wyczyszczenie kluczy dotknie obu stron.</small>
+        <dl class="facts access"><div><dt>Host</dt><dd class="mono sel">{{ redisEndpoint.address }}</dd></div><div><dt>Port</dt><dd class="mono sel">{{ redisEndpoint.port }}</dd></div></dl>
+        <div class="row wrap"><button class="btn sm" @click="copy(redisEndpoint, String(number))"><icon name="copy"/>Kopiuj dane</button>
+          <button class="btn sm" @click="manageRedis"><icon name="db"/>Klucze i czyszczenie</button>
+          <button class="btn sm" :disabled="store.busy.ownRedis" @click="ownRedis"><icon name="plus"/>Osobny Redis dla tej strony</button></div>
+      </template></section>
+  </div>`,
+};
+
+/** Makes a site available on the internet through ngrok. */
+const ShareDialog = {
+  mixins: [common],
+  data: () => ({ token: '', changing: false }),
+  computed: {
+    installed() { return store.state.common.runtimes.some((runtime) => runtime.component === 'ngrok'); },
+    component() { return store.state.common.components.find((item) => item.id === 'ngrok'); },
+    share() { return store.state.common.snapshot?.share; },
+    active() { return this.share?.domain === store.sharing; },
+  },
+  methods: {
+    async save() { if (await act('token', 'ngrokToken', { token: this.token }, 'Zapisano token.')) { this.token = ''; this.changing = false; } },
+    async copy() { await navigator.clipboard.writeText(this.share.url); toast('Skopiowano adres.'); },
+    visit(url) { act('open', 'openSite', { url }); },
+  },
+  template: `
+  <div class="modal" @mousedown.self="store.sharing = ''" @keydown.esc="store.sharing = ''"><div class="dialog" role="dialog" aria-modal="true" aria-label="Udostępnij stronę">
+    <div><div class="eyebrow">Udostępnij stronę</div><h1 style="font-size:21px">{{ store.sharing }}</h1></div>
+    <template v-if="!installed"><p class="sub">Strona będzie dostępna w internecie pod adresem HTTPS od ngrok, dopóki jej nie wyłączysz.</p><p class="sub">{{ component.notice }}</p>
+      <button class="btn main-btn" :disabled="store.busy.ngrok" @click="act('ngrok', 'install', { component: 'ngrok', version: '' }, 'Zainstalowano ngrok.')"><span v-if="store.busy.ngrok" class="spin"></span><icon v-else name="down"/>{{ store.busy.ngrok ? stage('ngrok') : t('Pobierz ngrok') }}</button></template>
+    <template v-else-if="!store.state.ngrokToken || changing"><p class="sub">Wklej token swojego konta ngrok. Zostanie zaszyfrowany na tym komputerze.</p>
+      <form class="row" @submit.prevent="save"><input class="input mono" type="password" v-model.trim="token" autocomplete="off" aria-label="Token ngrok" placeholder="Authtoken"><button class="btn main-btn" :disabled="!token || store.busy.token">Zapisz</button></form>
+      <button class="btn ghost" @click="visit('https://dashboard.ngrok.com/get-started/your-authtoken')"><icon name="open"/>Otwórz stronę z tokenem</button></template>
+    <template v-else-if="active"><div class="row"><input class="input mono" :value="share.url" readonly aria-label="Adres publiczny"><button class="btn" @click="copy"><icon name="copy"/>Kopiuj</button><button class="btn" @click="visit(share.url)"><icon name="open"/>Otwórz</button></div>
+      <p class="sub">Każdy, kto zna ten adres, widzi stronę i może się na niej logować. Wyłącz udostępnianie, gdy nie jest już potrzebne.</p></template>
+    <template v-else><p class="sub">Każdy, kto dostanie adres, zobaczy stronę i będzie mógł się na niej logować. Panele baz danych pozostają niedostępne.</p>
+      <p v-if="share" class="sub">Teraz udostępniana jest {{ share.domain }}. Jej udostępnianie się zakończy.</p></template>
+    <div class="row"><span class="grow"><button v-if="installed && store.state.ngrokToken && !changing && !active" class="btn ghost" @click="changing = true">Zmień token</button></span>
+      <button class="btn ghost" @click="store.sharing = ''">Zamknij</button>
+      <button v-if="active" class="btn bad" :disabled="store.busy.share" @click="act('share', 'unshare', {}, 'Zakończono udostępnianie.')">Wyłącz</button>
+      <button v-else-if="installed && store.state.ngrokToken && !changing" class="btn main-btn" :disabled="store.busy.share" @click="act('share', 'share', { domain: store.sharing }, 'Strona jest dostępna w internecie.')"><span v-if="store.busy.share" class="spin"></span>Udostępnij</button></div>
+  </div></div>`,
+};
+
+/** Access for AI agents through the Model Context Protocol. */
+const AgentPage = {
+  mixins: [common],
+  data: () => ({ client: 'claude' }),
+  computed: {
+    access() { return store.state.mcp; },
+    levels() {
+      return [
+        ['off', t('Wyłączony'), t('Agent nie ma dostępu.')],
+        ['read', t('Odczyt'), t('Stan usług, konfiguracja, dzienniki, lista baz i kluczy Redis.')],
+        ['manage', t('Zarządzanie'), t('Także dodawanie stron, konfiguracja, instalowanie wersji, sterowanie usługami i tworzenie baz. Przez konfigurację procesów agent może uruchamiać polecenia.')],
+        ['full', t('Pełny'), t('Także usuwanie stron, usług i baz oraz udostępnianie strony w internecie.')],
+      ];
+    },
+    command() {
+      const { tool, common: { home } } = store.state;
+      const args = ['--home', home, 'mcp'];
+      const server = { command: tool, args };
+      return {
+        claude: `claude mcp add vhostel --scope user -- "${tool}" --home "${home}" mcp`,
+        codex: `[mcp_servers.vhostel]\ncommand = '${tool}'\nargs = ['--home', '${home}', 'mcp']`,
+        json: JSON.stringify({ mcpServers: { vhostel: server } }, null, 2),
+        vscode: JSON.stringify({ servers: { vhostel: { type: 'stdio', ...server } } }, null, 2),
+      }[this.client];
+    },
+    note() {
+      return {
+        claude: t('Wpisz w terminalu.'), codex: t('Dopisz do pliku ~/.codex/config.toml.'),
+        json: t('Claude Desktop: claude_desktop_config.json. Cursor: ~/.cursor/mcp.json.'), vscode: t('Dopisz do pliku .vscode/mcp.json w projekcie.'),
+      }[this.client];
+    },
+  },
+  methods: { async copy() { await navigator.clipboard.writeText(this.command); toast('Skopiowano konfigurację.'); } },
+  template: `
+  <div class="page">
+    <div class="head"><div><h1>Agent AI</h1><p class="sub">Asystent obsługujący MCP może zarządzać Vhostelem za Ciebie.</p></div></div>
+    <div class="card grid"><h2>Dostęp</h2><div class="choices four">
+      <button v-for="[id, name, note] in levels" :key="id" class="choice" :class="{ on: access === id }" :disabled="store.busy.mcp" @click="act('mcp', 'setMcp', { access: id }, 'Zmieniono dostęp agenta.')"><b>{{ name }}</b><small class="sub">{{ note }}</small></button></div>
+      <p class="sub">Zmiana działa od razu. Od poziomu „Zarządzanie” agent może uruchamiać polecenia na tym komputerze, więc dawaj go tylko agentowi, któremu ufasz. Treść dzienników i konfiguracji trafia do dostawcy modelu, z którego korzystasz.</p></div>
+    <div class="card grid"><h2>Podłączenie</h2>
+      <div class="seg" style="justify-self:start"><button v-for="[id, name] in [['claude', 'Claude Code'], ['codex', 'Codex'], ['json', 'Claude Desktop, Cursor'], ['vscode', 'VS Code']]" :key="id" :class="{ on: client === id }" @click="client = id">{{ name }}</button></div>
+      <p class="sub">{{ note }}</p><pre class="code sel" style="min-height:0">{{ command }}</pre>
+      <div class="row"><button class="btn main-btn" @click="copy"><icon name="copy"/>Kopiuj</button><span class="sub">Serwer uruchamia sam agent. Nie otwiera żadnego portu w sieci.</span></div></div>
+  </div>`,
+};
+
 const SitesPage = {
-  components: { DocrootField }, mixins: [common],
-  data: () => ({ search: '', tab: 'general', text: '', saved: '', effective: null, removing: false }),
+  components: { DocrootField, ServerField, SiteData }, mixins: [common],
+  data: () => ({ search: '', tab: store.tab, text: '', saved: '', effective: null, removing: false }),
   computed: {
     shown() { return this.sites.filter((site) => (site.domain + site.path).toLowerCase().includes(this.search.toLowerCase())); },
     current() { return this.sites.find((site) => site.domain === store.site) ?? this.sites[0]; },
-    servers() { return this.processes.filter((item) => item.state === 'running' && ['mysql', 'postgres'].includes(item.endpoint?.scheme)); },
+    shared() { const share = store.state.common.snapshot?.share; return share?.domain === this.current.domain && share; },
     inHosts() { return !store.state.missingHosts.includes(this.current.domain); },
     active() { return this.current.php || (store.state.defaultPhp || ''); },
     missingPhp() { const wanted = this.current.php; return wanted && !this.php.some((r) => r.version === wanted || r.version.startsWith(wanted + '.')); },
   },
   watch: {
-    'current.domain': { immediate: true, handler() { this.tab = 'general'; this.removing = false; } },
+    'current.domain': { immediate: true, handler(now, before) { if (before) this.tab = store.tab; store.tab = 'general'; this.removing = false; } },
     async tab(tab) {
       if (tab === 'config') this.text = this.saved = await host.call('siteText', { domain: this.current.domain });
       if (tab === 'effective') {
@@ -363,7 +625,7 @@ const SitesPage = {
     },
   },
   methods: {
-    async manage(service) { store.managing = { service, name: await host.call('suggestDatabase', { domain: this.current.domain }) }; },
+    setServer(server) { act('server', 'setServer', { domain: this.current.domain, server }, t`${this.current.domain} używa teraz serwera ${server}.`); },
     setPhp(version) { if (version !== this.active) act('php', 'setPhp', { domain: this.current.domain, version }, t`${this.current.domain} używa PHP ${version}.`); },
     setDocroot(docroot) { act('docroot', 'setDocroot', { domain: this.current.domain, docroot }, 'Zmieniono root folder.'); },
     flag(key, value) { act(key, 'setFlag', { domain: this.current.domain, key, value }); },
@@ -389,13 +651,15 @@ const SitesPage = {
           <div class="grow"><h2 class="ell" style="font-size:20px">{{ current.domain }}</h2><div class="sub mono ell sel">{{ current.path }}</div></div>
           <button class="btn icon" title="Otwórz katalog" aria-label="Otwórz katalog" @click="act('dir', 'openFolder', { domain: current.domain })"><icon name="folder"/></button>
           <button class="btn icon" title="Terminal z PHP tej strony" aria-label="Terminal z PHP tej strony" @click="act('term', 'terminal', { domain: current.domain })"><icon name="term"/></button>
-          <button class="btn main-btn" :disabled="!live(current.domain)" @click="act('open', 'openSite', { url: addressOf(live(current.domain)) })"><icon name="open"/>Otwórz</button>
+          <button class="btn" :disabled="!live(current.domain)" @click="store.sharing = current.domain"><icon name="share"/>Udostępnij</button>
+          <button class="btn main-btn" :disabled="!live(current.domain)" @click="openSite(current)"><icon name="open"/>Otwórz</button>
         </div>
         <div v-if="problem(current.domain)" class="notice bad"><icon name="warn"/><span class="grow sel">{{ problem(current.domain) }}</span></div>
+        <div v-if="shared" class="notice warn"><icon name="globe"/><span class="grow">Strona jest dostępna w internecie: <b class="mono sel">{{ shared.url }}</b></span><button class="btn sm" @click="store.sharing = current.domain">Pokaż</button></div>
         <div v-if="missingPhp" class="notice warn"><icon name="down"/><span class="grow">Ta strona używa PHP {{ current.php }}, którego nie ma na tym komputerze.</span>
           <button class="btn sm" :disabled="store.busy['php' + current.php]" @click="act('php' + current.php, 'install', { component: 'php', version: current.php }, 'Pobrano PHP ' + current.php + '.')"><span v-if="store.busy['php' + current.php]" class="spin"></span>Pobierz PHP {{ current.php }}</button></div>
         <div class="seg" style="justify-self:start">
-          <button v-for="[id, name] in [['general', 'Ogólne'], ['config', 'Konfiguracja'], ['effective', 'Wynik']]" :class="{ on: tab === id }" @click="tab = id">{{ name }}</button>
+          <button v-for="[id, name] in [['general', 'Ogólne'], ['data', 'Baza i Redis'], ['config', 'Konfiguracja'], ['effective', 'Wynik']]" :class="{ on: tab === id }" @click="tab = id">{{ name }}</button>
         </div>
 
         <div v-if="tab === 'general'" class="grid">
@@ -406,31 +670,31 @@ const SitesPage = {
             <div class="row"><input class="input mono" :value="current.path" readonly aria-label="Katalog strony"><button class="btn" :disabled="store.busy.path" @click="act('path', 'pickPath', { domain: current.domain })"><icon name="folder"/>Zmień</button></div>
             <small class="sub">Tu leżą wszystkie pliki projektu.</small></div>
           <docroot-field :path="current.path" :model-value="current.docroot" @update:model-value="setDocroot"/>
-          <div class="field"><span>Baza danych</span>
-            <div v-if="servers.length" class="chips"><button v-for="server in servers" :key="server.name" class="chip" @click="manage(server.name)"><icon name="db" style="width:14px;height:14px"/>{{ server.name }}</button></div>
-            <div v-else class="row"><button class="btn sm" @click="store.page = 'services'"><icon name="db"/>Przejdź do usług</button></div>
-            <small class="sub">{{ servers.length ? 'Wybierz serwer, aby utworzyć bazę dla tej strony.' : 'Żaden serwer baz danych nie działa.' }}</small></div>
+          <server-field :model-value="current.server" @update:model-value="setServer"/>
           <div><div class="setting"><div><b>Adres</b><span class="sub">{{ inHosts ? 'Domena jest w pliku hosts.' : t('Domeny nie ma w pliku hosts, więc strona otwiera się pod adresem:') + ' ' + (live(current.domain)?.directUrl ?? 'IP') }}</span></div>
               <span v-if="inHosts" class="badge ok">{{ current.domain }}</span><button v-else class="btn sm" :disabled="store.busy.hosts" @click="act('hosts', 'hosts', {}, 'Domeny zapisane.')">Dopisz domenę</button></div>
             <div class="setting"><div><b>HTTPS</b><span class="sub">Zwykłe adresy http są przekierowywane.</span></div><toggle label="HTTPS" :model-value="current.https" @update:model-value="flag('https', $event)"/></div>
             <div class="setting"><div><b>Izolacja strony</b><span class="sub">PHP tej strony ma własne procesy, sesje i pliki tymczasowe, a pliki czyta i zapisuje tylko w katalogu strony.</span></div><toggle label="Izolacja strony" :model-value="current.isolate" @update:model-value="flag('isolate', $event)"/></div>
+            <div class="setting"><div><b>Autostart strony</b><span class="sub">Przypisana baza, Redis i procesy w tle startują razem z Vhostelem. Po wyłączeniu uruchomi je dopiero przycisk Otwórz lub Uruchom.</span></div><toggle label="Autostart strony" :model-value="current.autostart" @update:model-value="flag('autostart', $event)"/></div>
             <div class="setting"><div><b>Strona włączona</b><span class="sub">Wyłączona nie zużywa zasobów i zachowuje ustawienia.</span></div><toggle label="Strona włączona" :model-value="current.enabled" @update:model-value="flag('enabled', $event)"/></div>
             <div class="setting"><div><b>Usuń z Vhostela</b><span class="sub">Zniknie też wpis w pliku hosts. Pliki projektu pozostaną na dysku.</span></div>
               <span v-if="removing" class="row"><button class="btn sm ghost" @click="removing = false">Anuluj</button><button class="btn sm bad" @click="remove">Usuń {{ current.domain }}</button></span>
               <button v-else class="btn sm bad" @click="removing = true"><icon name="trash"/>Usuń</button></div></div>
         </div>
 
+        <site-data v-else-if="tab === 'data'" :site="current"/>
+
         <div v-else-if="tab === 'config'" class="grid">
-          <p class="sub">Rozszerzenia, zmienne, dowolne dyrektywy <b>php.ini</b> i <b>nginx</b> oraz procesy w tle. Przykłady są na dole pliku.</p>
+          <p class="sub">Rozszerzenia, zmienne, dowolne dyrektywy <b>php.ini</b>, <b>nginx</b> i <b>Apache</b> oraz procesy w tle. Przykłady są na dole pliku.</p>
           <textarea class="code" v-model="text" spellcheck="false" aria-label="Ustawienia strony" @keydown.ctrl.s.prevent="save"></textarea>
           <div class="row" style="justify-content:flex-end"><button class="btn ghost" :disabled="text === saved" @click="text = saved">Cofnij</button>
             <button class="btn main-btn" :disabled="text === saved || store.busy.save" @click="save"><span v-if="store.busy.save" class="spin"></span>Sprawdź i zapisz</button></div>
         </div>
 
         <div v-else class="grid">
-          <p class="sub">Dokładnie to, co dostają PHP i nginx po złożeniu wszystkich warstw.</p>
+          <p class="sub">Dokładnie to, co dostają PHP i serwer po złożeniu wszystkich warstw.</p>
           <div v-if="!effective" class="empty"><span class="spin"></span></div>
-          <template v-else><div class="eyebrow">php.ini</div><pre class="code">{{ effective.ini }}</pre><div class="eyebrow">nginx</div><pre class="code">{{ effective.nginx }}</pre></template>
+          <template v-else><div class="eyebrow">php.ini</div><pre class="code">{{ effective.ini }}</pre><div class="eyebrow">nginx</div><pre class="code">{{ effective.nginx }}</pre><template v-if="effective.apache"><div class="eyebrow">Apache</div><pre class="code">{{ effective.apache }}</pre></template></template>
         </div>
       </div>
     </div>
@@ -764,9 +1028,24 @@ const AboutPage = {
   </div>`,
 };
 
+/** Guides through adding a site: project, server with PHP, data and a summary. */
 const AddDialog = {
-  components: { DocrootField }, mixins: [common],
-  data: () => ({ path: '', domain: '', profile: '', php: '', docroot: '.', hosts: true }),
+  components: { DocrootField, ServerField }, mixins: [common],
+  data: () => ({ step: 0, path: '', domain: '', profile: '', version: '', docroot: '.', server: 'nginx', recommended: 'nginx', database: '', databaseServer: '', redisServer: '', hosts: true, adding: false }),
+  computed: {
+    steps() { return [t('Projekt'), t('Serwer i PHP'), t('Baza i Redis'), t('Podsumowanie')]; },
+    running() { return this.processes.filter((item) => item.kind === 'service' && item.state === 'running'); },
+    databases() { return this.running.filter((item) => ['mysql', 'postgres'].includes(item.endpoint?.scheme)); },
+    redis() { return this.running.filter((item) => item.endpoint?.scheme === 'redis'); },
+    ready() { return this.path && this.domain && (!this.databaseServer || this.database); },
+    summary() {
+      return [
+        [t('Adres'), this.domain], [t('Katalog strony'), this.path], [t('Root folder'), this.docroot === '.' ? t('cały katalog strony') : this.docroot], [t('Rodzaj aplikacji'), this.profile],
+        [t('Serwer WWW'), { nginx: 'nginx', apache: 'Apache', 'nginx+apache': 'nginx + Apache' }[this.server]], [t('Wersja PHP'), this.version || t('domyślna')],
+        [t('Baza danych'), this.databaseServer ? `${this.databaseServer}: ${this.database}` : t('bez bazy')], ['Redis', this.redisServer || t('bez Redis')],
+      ];
+    },
+  },
   methods: {
     /** Public directory typical for the given kind of application. */
     usual(profile) { return ['laravel', 'symfony'].includes(profile) ? 'public' : '.'; },
@@ -775,28 +1054,59 @@ const AddDialog = {
         const path = await host.call('pickFolder');
         if (!path) return;
         const site = await host.call('prepareSite', { path });
-        Object.assign(this, { path, domain: site.domain, profile: site.profile, docroot: site.docroot || this.usual(site.profile) });
+        Object.assign(this, { path, domain: site.domain, profile: site.profile, docroot: site.docroot || this.usual(site.profile), server: 'nginx', recommended: site.server, database: site.database });
+        if (site.server === 'apache' && store.state.common.runtimes.some((runtime) => runtime.component === 'apache')) this.server = 'apache';
       } catch (error) { toast(error.message, true); }
     },
     async add() {
-      if (await act('add', 'addSite', { path: this.path, domain: this.domain, profile: this.profile, php: this.php, docroot: this.docroot }, t`Dodano ${this.domain}.`)) {
-        if (this.hosts) act('hosts', 'hosts', {}, 'Domena zapisana w pliku hosts.');
-        store.site = this.domain; store.page = 'sites'; store.adding = false;
+      this.adding = true;
+      try { await this.create(); } finally { this.adding = false; }
+    },
+    async create() {
+      const domain = this.domain.toLowerCase();
+      const known = this.sites.some((site) => site.domain === domain);
+      // The site may have been saved even though the servers rejected something else afterwards.
+      if (!await act('add', 'addSite', { path: this.path, domain, profile: this.profile, php: this.version, docroot: this.docroot, server: this.server }, t`Dodano ${domain}.`) && (known || !this.sites.some((site) => site.domain === domain))) return;
+      if (this.databaseServer && await act('database', 'createDatabase', { service: this.databaseServer, name: this.database })) await act('database', 'linkDatabase', { domain, service: this.databaseServer, name: this.database }, t`Utworzono bazę ${this.database}.`);
+      if (this.redisServer) {
+        const taken = this.sites.filter((site) => site.redisServer === this.redisServer).map((site) => site.redisDatabase);
+        const database = Array.from({ length: 16 }, (_, index) => index).find((index) => !taken.includes(index));
+        if (database === undefined) toast('Wszystkie bazy tego serwera Redis są przypisane do innych stron. Wybierz bazę w zakładce „Baza i Redis”.', true);
+        else await act('redis', 'linkRedis', { domain, service: this.redisServer, database });
       }
+      if (this.hosts) act('hosts', 'hosts', {}, 'Domena zapisana w pliku hosts.');
+      store.site = domain; store.page = 'sites'; store.tab = this.databaseServer ? 'data' : 'general'; store.adding = false;
     },
   },
   template: `
-  <div class="modal" @click.self="store.adding = false" @keydown.esc="store.adding = false"><div class="dialog" role="dialog" aria-label="Dodaj stronę">
-    <div><div class="eyebrow">Nowa strona</div><h1 style="font-size:21px">Dodaj stronę</h1></div>
-    <div class="field"><span>Katalog strony</span><div class="row"><input class="input mono" :value="path" readonly placeholder="Nie wybrano katalogu" aria-label="Katalog strony"><button class="btn" :class="{ 'main-btn': !path }" @click="pick"><icon name="folder"/>Wybierz</button></div></div>
-    <template v-if="path">
-      <label class="field"><span>Domena</span><input class="input" v-model.trim="domain" spellcheck="false"></label>
-      <div class="field"><span>Rodzaj aplikacji</span><div class="chips"><button v-for="id in store.state.common.profiles" class="chip" :class="{ on: profile === id }" @click="profile = id">{{ id }}</button></div></div>
-      <docroot-field :path="path" v-model="docroot"/>
-      <div class="field"><span>Wersja PHP</span><div class="chips"><button class="chip" :class="{ on: !php }" @click="php = ''">domyślna</button><button v-for="version in lines" class="chip" :class="{ on: php === version }" @click="php = version">{{ version }}</button></div></div>
-      <div class="setting" style="border:0;padding:0"><div><b>Dopisz domenę do pliku hosts</b><span class="sub">Windows zapyta o zgodę. Bez wpisu strona otworzy się pod adresem IP.</span></div><toggle label="Dopisz domenę do pliku hosts" v-model="hosts"/></div>
-    </template>
-    <div class="row" style="justify-content:flex-end"><button class="btn ghost" @click="store.adding = false">Anuluj</button><button class="btn main-btn" :disabled="!path || !domain || store.busy.add" @click="add"><span v-if="store.busy.add" class="spin"></span>Dodaj stronę</button></div>
+  <div class="modal" @mousedown.self="!path && (store.adding = false)" @keydown.esc="store.adding = false"><div class="dialog wide" role="dialog" aria-modal="true" aria-label="Dodaj stronę">
+    <div><div class="eyebrow">Nowa strona</div><h1 style="font-size:21px">{{ steps[step] }}</h1></div>
+    <ol class="steps"><li v-for="(name, index) in steps" :key="name" :class="{ on: index === step, done: index < step }"><button :disabled="!ready" @click="step = index"><span>{{ index + 1 }}</span>{{ name }}</button></li></ol>
+
+    <div v-if="step === 0" class="grid">
+      <div class="field"><span>Katalog strony</span><div class="row"><input class="input mono" :value="path" readonly placeholder="Nie wybrano katalogu" aria-label="Katalog strony"><button class="btn" :class="{ 'main-btn': !path }" @click="pick"><icon name="folder"/>Wybierz</button></div><small class="sub">Tu leżą wszystkie pliki projektu.</small></div>
+      <template v-if="path"><docroot-field :path="path" v-model="docroot"/>
+        <label class="field"><span>Domena</span><input class="input" v-model.trim="domain" spellcheck="false"></label>
+        <div class="field"><span>Rodzaj aplikacji</span><div class="chips"><button v-for="id in store.state.common.profiles" class="chip" :class="{ on: profile === id }" @click="profile = id">{{ id }}</button></div></div></template></div>
+
+    <div v-else-if="step === 1" class="grid">
+      <server-field v-model="server" :recommended="recommended"/>
+      <small v-if="recommended === 'apache'" class="sub">W projekcie jest plik .htaccess, a jego reguły działają tylko w Apache.</small>
+      <div class="field"><span>Wersja PHP</span><div class="chips"><button class="chip" :class="{ on: !version }" @click="version = ''">domyślna</button><button v-for="line in lines" class="chip" :class="{ on: version === line }" @click="version = line">{{ line }}</button></div></div></div>
+
+    <div v-else-if="step === 2" class="grid">
+      <div class="field"><span>Baza danych</span><div class="chips"><button class="chip" :class="{ on: !databaseServer }" @click="databaseServer = ''">bez bazy</button><button v-for="item in databases" :key="item.name" class="chip" :class="{ on: databaseServer === item.name }" @click="databaseServer = item.name">{{ item.name }}</button></div>
+        <small v-if="!databases.length" class="sub">Żaden serwer baz danych nie działa. Bazę dodasz później w zakładce strony „Baza i Redis”.</small></div>
+      <label v-if="databaseServer" class="field"><span>Nazwa nowej bazy</span><input class="input mono" v-model.trim="database" maxlength="63" spellcheck="false"></label>
+      <div class="field"><span>Redis</span><div class="chips"><button class="chip" :class="{ on: !redisServer }" @click="redisServer = ''">bez Redis</button><button v-for="item in redis" :key="item.name" class="chip" :class="{ on: redisServer === item.name }" @click="redisServer = item.name">{{ item.name }}</button></div></div></div>
+
+    <div v-else class="grid"><dl class="facts"><div v-for="[name, value] in summary" :key="name"><dt>{{ name }}</dt><dd class="ell sel">{{ value }}</dd></div></dl>
+      <div class="setting" style="border:0;padding:0"><div><b>Dopisz domenę do pliku hosts</b><span class="sub">Windows zapyta o zgodę. Bez wpisu strona otworzy się pod adresem IP.</span></div><toggle label="Dopisz domenę do pliku hosts" v-model="hosts"/></div></div>
+
+    <div class="row"><span class="grow"><button class="btn ghost" @click="store.adding = false">Anuluj</button></span>
+      <button v-if="step" class="btn" @click="step--">Wstecz</button>
+      <button v-if="step < 3" class="btn main-btn" :disabled="!ready" @click="step++">Dalej</button>
+      <button v-else class="btn main-btn" :disabled="!ready || adding" @click="add"><span v-if="adding" class="spin"></span>Dodaj stronę</button></div>
   </div></div>`,
 };
 
@@ -854,7 +1164,7 @@ const ManageDialog = {
       return store.state.common.components.filter((item) => fitting.includes(item.id) && !store.state.common.runtimes.some((runtime) => runtime.component === item.id));
     },
   },
-  mounted() { this.load(); },
+  async mounted() { await this.load(); if (store.managing?.database) this.browse(store.managing.database); },
   methods: {
     panelsOf,
     installPanel(item) { return act('panel' + item.id, 'install', { component: item.id, version: '' }, t`Zainstalowano: ${item.name}.`); },
@@ -880,8 +1190,7 @@ const ManageDialog = {
     async removeKey(key) { if (await act('database', 'removeRedisKey', { service: this.service, database: this.database, key })) { this.load(); this.browse(this.database); } },
     /** Copies connection details, including the name of the database where the server uses names. */
     async copy(name) {
-      const extra = this.redis ? `REDIS_DB=${name}` : `DB_DATABASE=${name}`;
-      await navigator.clipboard.writeText(`${connection(this.endpoint)}\n${extra}`);
+      await navigator.clipboard.writeText(connection(this.endpoint, name));
       toast('Skopiowano dane połączenia do pliku .env.');
     },
   },
@@ -912,11 +1221,11 @@ const ManageDialog = {
 
 const PAGES = [
   ['home', 'Pulpit', 'home'], ['sites', 'Strony', 'globe'], ['services', 'Usługi', 'pulse'], ['versions', 'Wersje', 'box'],
-  ['logs', 'Dzienniki', 'file'], ['settings', 'Ustawienia', 'cog'], ['about', 'O programie', 'info'],
+  ['logs', 'Dzienniki', 'file'], ['agent', 'Agent AI', 'agent'], ['settings', 'Ustawienia', 'cog'], ['about', 'O programie', 'info'],
 ];
 
 const Root = {
-  components: { HomePage, SitesPage, VersionsPage, ServicesPage, LogsPage, SettingsPage, AboutPage, AddDialog, PackageDialog, ServiceDialog, ManageDialog },
+  components: { HomePage, SitesPage, VersionsPage, ServicesPage, LogsPage, SettingsPage, AboutPage, AgentPage, ShareDialog, AddDialog, PackageDialog, ServiceDialog, ManageDialog },
   setup() {
     const position = computed(() => PAGES.findIndex(([id]) => id === store.page));
     watch(() => store.theme, (theme) => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, { immediate: true });
@@ -951,6 +1260,7 @@ const Root = {
     <transition name="modal"><add-dialog v-if="store.adding"/></transition>
     <transition name="modal"><service-dialog v-if="store.editing"/></transition>
     <transition name="modal"><manage-dialog v-if="store.managing"/></transition>
+    <transition name="modal"><share-dialog v-if="store.sharing"/></transition>
     <transition name="modal"><package-dialog v-if="store.need"/></transition>
     <transition-group name="toast" tag="div" class="toasts" aria-live="polite"><div v-for="item in store.toasts" :key="item.id" class="toast" :class="{ bad: item.bad }"><icon :name="item.bad ? 'warn' : 'check'"/><span class="sel">{{ item.text }}</span></div></transition-group>
   </div>`,
@@ -961,7 +1271,7 @@ const Root = {
   texts = dictionary;
   document.documentElement.lang = language;
   sessionStorage.removeItem('page');
-  [Root, ...Object.values(Root.components), ServiceRow, ServiceList, DocrootField, Toggle].forEach((component) => { component.template = localize(component.template); });
+  [Root, ...Object.values(Root.components), ServiceRow, ServiceList, DocrootField, ServerField, SiteData, Toggle].forEach((component) => { component.template = localize(component.template); });
   const app = createApp(Root);
   Object.assign(app.config.globalProperties, { store, act, line, t });
   app.component('icon', Icon).component('toggle', Toggle).mount('#app');
