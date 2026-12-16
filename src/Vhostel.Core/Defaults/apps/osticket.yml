@@ -1,0 +1,16 @@
+id: osticket
+name: osTicket
+category: tool
+description: System zgłoszeń dla klientów
+homepage: https://osticket.com
+php: "8.2"
+database: mysql
+profile: php
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/osTicket/osTicket/releases?per_page=30
+    pattern: '^osTicket-v[\d.]+\.zip$'
+root: upload
+files:
+  - from: include/ost-sampleconfig.php
+    to: include/ost-config.php

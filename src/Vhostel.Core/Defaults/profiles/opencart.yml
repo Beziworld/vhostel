@@ -1,0 +1,12 @@
+id: opencart
+priority: 50
+detect: ["system/engine/registry.php", "catalog/controller"]
+frontController: true
+fallback: "@opencart"
+nginx: |
+  location @opencart {
+      rewrite ^/(.+)$ /index.php?_route_=$1 last;
+  }
+  location ~* ^/(system|image/cache/.*\.php) {
+      return 404;
+  }

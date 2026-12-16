@@ -1,0 +1,9 @@
+id: winter
+name: Winter CMS
+category: cms
+description: System treści na Laravelu
+homepage: https://wintercms.com
+php: "8.1"
+database: mysql
+profile: front
+package: wintercms/winter

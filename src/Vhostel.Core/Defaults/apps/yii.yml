@@ -1,0 +1,10 @@
+id: yii
+name: Yii
+category: framework
+description: Framework nastawiony na wydajność
+homepage: https://www.yiiframework.com
+php: "8.2"
+database: optional
+docroot: web
+profile: front
+package: yiisoft/yii2-app-basic

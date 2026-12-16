@@ -1,0 +1,15 @@
+id: moodle
+name: Moodle
+category: wiki
+description: Platforma kursów i szkoleń
+homepage: https://moodle.org
+php: "8.3"
+database: mysql
+docroot: public
+profile: moodle
+sources:
+  - type: html-index
+    url: https://download.moodle.org/releases/latest/
+    pattern: '(stable\d+)/moodle-(?<version>\d+\.\d+(?:\.\d+)?)\.zip'
+    download: 'https://download.moodle.org/download.php/direct/{1}/moodle-{version}.zip'
+    checksum: 'https://download.moodle.org/download.php/direct/{1}/moodle-{version}.zip.sha256'

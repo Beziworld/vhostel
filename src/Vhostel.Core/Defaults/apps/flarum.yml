@@ -1,0 +1,10 @@
+id: flarum
+name: Flarum
+category: forum
+description: Nowoczesne forum dyskusyjne
+homepage: https://flarum.org
+php: "8.3"
+database: mysql
+docroot: public
+profile: front
+package: flarum/flarum

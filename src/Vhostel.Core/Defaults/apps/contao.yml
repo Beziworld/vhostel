@@ -1,0 +1,10 @@
+id: contao
+name: Contao
+category: cms
+description: System treści popularny w Niemczech
+homepage: https://contao.org
+php: "8.4"
+database: mysql
+docroot: public
+profile: symfony
+package: contao/managed-edition

@@ -61,6 +61,8 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     private ManagedProcess? _tunnel;
     private ShareSnapshot? _share;
     private int _sharePort;
+    private LocalDns? _dns;
+    private static readonly HttpClient GenerationClient = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(2) };
 
     private string CurrentConfig => Path.Combine(home.Generated, "nginx");
 
@@ -339,6 +341,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     public async ValueTask DisposeAsync()
     {
         await _gate.WaitAsync();
+        _dns?.Dispose();
         await _hurry.CancelAsync();
         await Task.WhenAll(Active().Select(item => item.Process.DisposeAsync().AsTask()).Concat(_retiring));
         _gate.Dispose();
@@ -365,6 +368,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         {
             _certificates.WriteBundle();
             var settings = home.LoadSettings();
+            SynchroniseDns(settings);
             await SynchroniseServicesAsync(settings);
             Services.Publish(home, [.. _services.Values.Select(item => item.Endpoint!)]);
 
@@ -418,6 +422,29 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         return entry.Run;
     }
 
+    /** <summary>Answers local names only while Windows is told to ask this program for them.</summary> */
+    private void SynchroniseDns(Settings settings)
+    {
+        var wanted = LocalDns.IsRegistered(settings.Address, settings.Tld);
+        if (_dns is not null && (!wanted || _dns.Address != settings.Address || _dns.Tld != settings.Tld))
+        {
+            _dns.Dispose();
+            _dns = null;
+        }
+
+        if (wanted && _dns is null)
+        {
+            try
+            {
+                _dns = new LocalDns(settings.Address, settings.Tld);
+            }
+            catch (VhostelException exception)
+            {
+                _problems.Add(exception.Message);
+            }
+        }
+    }
+
     private async Task SynchroniseServicesAsync(Settings settings)
     {
         var store = new RuntimeStore(home);
@@ -438,7 +465,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             {
                 var wanted = IsWanted(service.Name, Services.StartsAutomatically(service, sites));
                 var definition = Services.Definition(recipes, service);
-                var runtime = store.Resolve(service.Component, service.Version);
+                var runtime = DataFiles.Resolve(home, store, recipes[service.Component], service);
                 var address = service.Address == "" ? settings.Address : service.Address;
                 var key = Home.Hash(string.Join('\n', runtime.Directory, address, service.Port, service.WebPort, service.Password, service.Args, service.Config, Home.Serialize(definition)));
                 if (wanted && running?.Key == key && running.Process.State != ProcessState.Failed)
@@ -616,7 +643,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
                 Ports.Choose(address, plan.Settings.HttpPort, plan.Settings.FallbackHttpPort, log),
                 Ports.Choose(address, plan.Settings.HttpsPort, plan.Settings.FallbackHttpsPort, log))
             : _front;
-        front = front with { Share = _sharePort };
+        front = front with { Share = _sharePort, Generation = Guid.NewGuid().ToString("N") };
         RunningApache? apache = null;
         var started = new Dictionary<string, RunningPool>();
         try
@@ -660,15 +687,17 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         _apache = apache;
         if (restartNginx)
         {
-            _nginx = new ManagedProcess(
-                new ProcessSpec("nginx", Path.Combine(plan.Nginx.Directory, "nginx.exe"), NginxArguments(CurrentConfig), home.Run, new Dictionary<string, string>(), RestartPolicy.Always),
-                Path.Combine(home.Logs, "nginx.log"));
-            _nginxDirectory = plan.Nginx.Directory;
-            await Ports.WaitUntilOpenAsync(address, front.Http, StartTimeout, () => _nginx.IsAlive, "nginx");
+            await StartNginxAsync(plan, front);
         }
         else
         {
             RunNginx(plan.Nginx, NginxArguments(CurrentConfig) + " -s reload");
+            if (!await IsInEffectAsync(address, front))
+            {
+                // The processes used by the old configuration are about to end, so nginx must not keep it.
+                await _nginx!.DisposeAsync();
+                await StartNginxAsync(plan, front);
+            }
         }
 
         if (previous is not null && previous != apache)
@@ -679,6 +708,53 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         _front = front;
         _plan = plan;
         RemoveUnusedPools(plan, replaced);
+    }
+
+    /**
+     * <summary>
+     * The previous nginx process keeps accepting connections for a moment after a reload. Waiting for the new one means
+     * that a command is finished only when its effect is visible.
+     * </summary>
+     */
+    private async Task<bool> IsInEffectAsync(string address, FrontPorts front)
+    {
+        // Both processes may answer alternately, so a single response proves nothing.
+        const int required = 4;
+        if (!home.LoadTemplate("nginx.conf.tpl").Contains("{{generation}}", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var limit = Stopwatch.StartNew();
+        var matching = 0;
+        while (matching < required && limit.Elapsed < StartTimeout)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"http://{address}:{front.Http}/.vhostel");
+            request.Headers.Host = "vhostel.invalid";
+            request.Headers.ConnectionClose = true;
+            try
+            {
+                using var response = await GenerationClient.SendAsync(request);
+                matching = await response.Content.ReadAsStringAsync() == front.Generation ? matching + 1 : 0;
+            }
+            catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+            {
+                matching = 0;
+            }
+
+            await Task.Delay(40);
+        }
+
+        return matching == required;
+    }
+
+    private async Task StartNginxAsync(Plan plan, FrontPorts front)
+    {
+        var nginx = new ManagedProcess(
+            new ProcessSpec("nginx", Path.Combine(plan.Nginx.Directory, "nginx.exe"), NginxArguments(CurrentConfig), home.Run, new Dictionary<string, string>(), RestartPolicy.Always),
+            Path.Combine(home.Logs, "nginx.log"));
+        (_nginx, _nginxDirectory) = (nginx, plan.Nginx.Directory);
+        await Ports.WaitUntilOpenAsync(plan.Settings.Address, front.Http, StartTimeout, () => nginx.IsAlive, "nginx");
     }
 
     private bool AddressChanged(Settings settings) =>

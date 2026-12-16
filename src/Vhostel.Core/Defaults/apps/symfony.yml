@@ -1,0 +1,9 @@
+id: symfony
+name: Symfony
+category: framework
+description: Framework dla dużych aplikacji
+homepage: https://symfony.com
+php: "8.4"
+docroot: public
+profile: symfony
+package: symfony/skeleton

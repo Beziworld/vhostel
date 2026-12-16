@@ -1,0 +1,14 @@
+id: prestashop
+name: PrestaShop
+category: shop
+description: Sklep internetowy popularny w Europie
+homepage: https://www.prestashop-project.org
+php: "8.1"
+database: mysql
+profile: prestashop
+sources:
+  - type: html-index
+    url: https://api.prestashop-project.org/prestashop/stable
+    pattern: '"version":"(\d+(?:\.\d+)+)","distribution":"classic","distribution_version":"([\d.]+)"'
+    download: 'https://api.prestashop-project.org/assets/prestashop-classic/{version}-{2}/prestashop.zip'
+inner: prestashop.zip

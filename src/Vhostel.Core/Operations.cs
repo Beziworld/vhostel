@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Win32;
 
@@ -48,13 +47,45 @@ public sealed class Operations(Home home)
     public async Task<Runtime> InstallAsync(Recipe recipe, string version, Action<string> log, Action<int>? progress = null)
     {
         var store = new RuntimeStore(home);
-        return await CompleteAsync(recipe, await store.InstallAsync(recipe, version, log, progress), store);
+        KeepDefaultPhp(recipe, store);
+        var runtime = await CompleteAsync(recipe, await store.InstallAsync(recipe, version, log, progress), store);
+        if (recipe.Id == "php")
+        {
+            try
+            {
+                await Composer.EnsureAsync(home, runtime);
+            }
+            catch (VhostelException exception)
+            {
+                // PHP works without Composer, which is downloaded again when it is needed.
+                log(Tr($"Nie pobrano Composera: {exception.Message}"));
+            }
+        }
+
+        return runtime;
     }
 
     public async Task<Runtime> ImportAsync(Recipe recipe, string path)
     {
         var store = new RuntimeStore(home);
+        KeepDefaultPhp(recipe, store);
         return await CompleteAsync(recipe, store.Import(recipe, path), store);
+    }
+
+    /** <summary>Sites without their own version would otherwise move to every newer line as soon as it is added for another site.</summary> */
+    private void KeepDefaultPhp(Recipe recipe, RuntimeStore store)
+    {
+        if (recipe.Id == "php" && home.LoadSettings().Php == "" && store.List("php").FirstOrDefault() is { } current)
+        {
+            SetDefaultPhp(recipe.Line(current.Version));
+        }
+    }
+
+    /** <summary>Version of all sites that do not choose their own.</summary> */
+    public void SetDefaultPhp(string version)
+    {
+        new RuntimeStore(home).Resolve("php", version);
+        SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "php", version));
     }
 
     private async Task<Runtime> CompleteAsync(Recipe recipe, Runtime runtime, RuntimeStore store)
@@ -75,9 +106,10 @@ public sealed class Operations(Home home)
         bool Needs(string specification) => RuntimeStore.Matches(runtime.Version, specification) && !others.Any(other => RuntimeStore.Matches(other.Version, specification));
 
         var user = runtime.Id == "php"
-            ? home.LoadSites().FirstOrDefault(site => site.Php != "" && Needs(site.Php))?.Domain
+            ? home.LoadSites().FirstOrDefault(site => (site.Php == "" ? home.LoadSettings().Php : site.Php) is not "" and var wanted && Needs(wanted))?.Domain
             : runtime.Id == ApacheConfig.Server && others.Count == 0 ? home.LoadSites().FirstOrDefault(site => site.UsesApache)?.Domain
-            : home.LoadServices().FirstOrDefault(service => service.Component == runtime.Id && Needs(service.Version))?.Name;
+            : runtime.Id == "node" ? home.LoadSites().FirstOrDefault(site => site.Node != "" && Needs(site.Node))?.Domain
+            : home.LoadServices().FirstOrDefault(service => service.Component == runtime.Id && Needs(DataFiles.Specification(home, home.LoadRecipes()[service.Component], service)))?.Name;
         if (user is not null)
         {
             throw new VhostelException($"{runtime.Id} {runtime.Version} jest używane przez {user}. Najpierw zmień tam wersję albo usuń tę pozycję.");
@@ -257,6 +289,9 @@ public sealed class Operations(Home home)
     public void SetIdle(int minutes) =>
         SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "phpIdleMinutes", minutes.ToString()));
 
+    public void SetUpdateCheck(bool enabled) =>
+        SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "updateCheck", enabled ? "true" : "false"));
+
     public void SetLanguage(string code)
     {
         SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "language", code));
@@ -269,7 +304,48 @@ public sealed class Operations(Home home)
         File.WriteAllText(home.SettingsFile, yaml);
     }
 
-    public void RemoveSite(string domain) => File.Delete(ExistingSite(domain));
+    public void RemoveSite(string domain)
+    {
+        File.Delete(ExistingSite(domain));
+        File.Delete(home.SiteIniFile(domain));
+    }
+
+    public string SiteIni(string domain)
+    {
+        ExistingSite(domain);
+        return File.Exists(home.SiteIniFile(domain)) ? File.ReadAllText(home.SiteIniFile(domain)) : "";
+    }
+
+    /** <summary>Saves the own php.ini of a site after PHP has read it without a syntax error; an empty text removes the file.</summary> */
+    public void SaveSiteIni(string domain, string text)
+    {
+        ExistingSite(domain);
+        var site = home.LoadSites().First(item => item.Domain == domain);
+        var php = new RuntimeStore(home).Resolve("php", site.Php == "" ? home.LoadSettings().Php : site.Php);
+        var target = home.SiteIniFile(domain);
+        if (text.Trim() == "")
+        {
+            File.Delete(target);
+            return;
+        }
+
+        var draft = target + ".tmp";
+        try
+        {
+            File.WriteAllText(draft, text);
+            var (_, output) = RuntimeStore.Execute(Path.Combine(php.Directory, "php.exe"), ["-c", draft, "-d", "display_startup_errors=1", "-r", ""], php.Directory);
+            if (output.Split('\n').FirstOrDefault(line => line.Contains("syntax error", StringComparison.OrdinalIgnoreCase)) is { } problem)
+            {
+                throw new VhostelException($"PHP nie może odczytać tych ustawień: {problem.Replace(draft, "php.ini").Trim()}");
+            }
+
+            File.Move(draft, target, true);
+        }
+        finally
+        {
+            File.Delete(draft);
+        }
+    }
 
     public EffectiveConfig EffectiveConfig(string domain)
     {
@@ -311,24 +387,63 @@ public sealed class Operations(Home home)
             return;
         }
 
-        try
+        Elevation.Run(home, commandLineTool, "hosts --elevated", $"Zapis pliku {HostsFile.SystemPath} nie powiódł się. Może go blokować program antywirusowy.");
+    }
+
+    /** <summary>Turns the local name server on or off. Names covered by it leave the hosts file.</summary> */
+    public void SetDns(bool enabled, string commandLineTool)
+    {
+        var settings = home.LoadSettings();
+        if (enabled && !LocalDns.IsRegistered(settings.Address, settings.Tld))
         {
-            using var process = Process.Start(new ProcessStartInfo(commandLineTool, $"--home \"{home.Root}\" hosts --elevated")
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Hidden,
-            })!;
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-            {
-                throw new VhostelException("Zapis pliku hosts nie powiódł się. Może go blokować program antywirusowy.");
-            }
+            // An occupied port would leave the domains without any answer, so it is checked before Windows is changed.
+            new LocalDns(settings.Address, settings.Tld).Dispose();
         }
-        catch (Win32Exception exception)
+
+        Elevation.Run(home, commandLineTool, $"dns --elevated {(enabled ? "on" : "off")}", $"Windows nie przyjął reguły DNS dla domen .{settings.Tld}.");
+    }
+
+    /** <summary>Elevated part of <see cref="SetDns"/>.</summary> */
+    public void WriteDns(bool enabled)
+    {
+        var settings = home.LoadSettings();
+        if (enabled)
         {
-            throw new VhostelException("Nie udzielono zgody administratora, plik hosts pozostał bez zmian.", exception);
+            LocalDns.Register(settings.Address, settings.Tld);
         }
+        else
+        {
+            LocalDns.Unregister();
+        }
+
+        WriteHosts();
+    }
+
+    public void SetDefender(bool excluded, string commandLineTool) =>
+        Elevation.Run(home, commandLineTool, excluded ? $"defender --elevated on {Defender.Fingerprint(Defender.Proposed(home))}" : "defender --elevated off", $"Windows Defender nie przyjął zmiany. Na komputerach firmowych może ją blokować administrator.");
+
+    /** <summary>Turns the debugger of a site on or off and downloads it when it is missing.</summary> */
+    public async Task SetXdebugAsync(string domain, bool enabled, Action<string> log)
+    {
+        var file = ExistingSite(domain);
+        if (enabled)
+        {
+            var site = home.LoadSites().First(item => item.Domain == domain);
+            await Xdebug.EnsureAsync(home, new RuntimeStore(home).Resolve("php", site.Php == "" ? home.LoadSettings().Php : site.Php), log);
+        }
+
+        SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "xdebug", enabled ? "true" : "false"));
+    }
+
+    public void SetNode(string domain, string version)
+    {
+        var file = ExistingSite(domain);
+        if (version != "")
+        {
+            new RuntimeStore(home).Resolve("node", version);
+        }
+
+        SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "node", version));
     }
 
     public void WriteHosts()
@@ -359,8 +474,14 @@ public sealed class Operations(Home home)
         return current.ReplaceLineEndings("\n").TrimEnd() == updated.ReplaceLineEndings("\n").TrimEnd() ? null : updated;
     }
 
-    private List<string> HostNames(Func<SiteConfig, bool> filter) =>
-        [.. home.LoadSites().Where(filter).Concat(Plan.BundledSites(home, home.LoadSettings(), new RuntimeStore(home))).SelectMany(site => site.Names)];
+    /** <summary>Names that need an entry in the hosts file; the local name server covers a whole domain.</summary> */
+    private List<string> HostNames(Func<SiteConfig, bool> filter)
+    {
+        var settings = home.LoadSettings();
+        var covered = LocalDns.IsRegistered(settings.Address, settings.Tld) ? "." + settings.Tld : null;
+        return [.. home.LoadSites().Where(filter).Concat(Plan.BundledSites(home, settings, new RuntimeStore(home))).SelectMany(site => site.Names)
+            .Where(name => covered is null || !name.EndsWith(covered, StringComparison.Ordinal))];
+    }
 
     private static string SuggestDomain(string path, string tld)
     {

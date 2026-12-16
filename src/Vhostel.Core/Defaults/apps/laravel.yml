@@ -1,0 +1,22 @@
+id: laravel
+name: Laravel
+category: framework
+description: Najpopularniejszy framework PHP
+homepage: https://laravel.com
+php: "8.3"
+database: optional
+docroot: public
+profile: laravel
+package: laravel/laravel
+files:
+  - from: .env
+    to: .env
+    database: true
+    env:
+      DB_CONNECTION: "{{driver}}"
+      DB_HOST: "{{address}}"
+      DB_PORT: "{{port}}"
+      DB_DATABASE: "{{database}}"
+      DB_USERNAME: "{{user}}"
+      DB_PASSWORD: "{{password}}"
+migrate: [artisan, migrate, --force]

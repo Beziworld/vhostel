@@ -6,6 +6,10 @@ Lokalne środowisko PHP dla Windows. Każda strona ma własną wersję PHP, wła
 
 - **PHP od 5.6 do 8.6**, wiele wersji jednocześnie, pobieranych z php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin i Adminer**, pobierane od producentów
+- **Gotowe aplikacje**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony i ponad 30 innych albo dowolny pakiet Composera
+- **Composer** w zestawie: instaluje się z PHP, działa w terminalu każdej strony i jako przyciski w jej ustawieniach
+- **Bazy danych**: import, eksport i kopie zapasowe
+- **Aktualizacje** PHP, baz i samego programu, także przez wiele linii wersji
 - **Udostępnianie strony** w internecie przez ngrok
 - **Agent AI** może zarządzać programem przez MCP, z wybranym przez Ciebie poziomem dostępu
 - **Standardowe porty zostają wolne**: program używa własnego adresu `127.77.0.1`
@@ -26,6 +30,8 @@ Wersje PHP, bazy i ustawienia są w podkatalogu `environment` katalogu programu,
 3. Dopisz domenę do pliku `hosts` i zaufaj lokalnemu certyfikatowi. Windows za każdym razem zapyta o zgodę.
 
 Bez wpisu w `hosts` strona otwiera się pod własnym adresem IP, widocznym w jej ustawieniach. Aplikacja, która ma domenę zapisaną w konfiguracji, np. WordPress, może mimo to przekierować na domenę.
+
+Aby Windows nie pytał o zgodę przy każdej nowej domenie, włącz lokalny DNS w **Diagnostyce**. Zapyta raz, a kolejne domeny z końcówką `.test` działają od razu, gdy Vhostel jest uruchomiony.
 
 ### Katalog strony i root folder
 
@@ -58,7 +64,7 @@ Późniejsza warstwa wygrywa. Program nie nadpisuje Twoich plików.
 |---|---|
 | Globalna | `vhostel.yml`, `config/php/php.ini`, `config/nginx/http.conf` |
 | Linia PHP | `config/php/8.5.ini` |
-| Strona | `sites/<domena>.yml` |
+| Strona | `sites/<domena>.yml`, `sites/<domena>.php.ini` |
 | Usługa | `services/<nazwa>.yml` |
 | Szablony nginx | `templates/nginx.conf.tpl`, `templates/site.conf.tpl`, `templates/httpd.conf.tpl` |
 
@@ -91,6 +97,37 @@ Każdą usługę można osobno uruchomić, zatrzymać, zrestartować i dodać do
 
 Redis nie ma oficjalnego wydania dla Windows. Vhostel używa Memurai Developer, które poleca redis.io. Jego licencja obejmuje tylko programowanie i testy.
 
+### Import, eksport i kopie
+
+Okno bazy ma zakładkę **Kopie**. Import przyjmuje pliki `.sql`, `.sql.gz` i `.zip`. Przed importem, przywróceniem i usunięciem Vhostel sam tworzy kopię w `environment/backups`.
+
+## Gotowe aplikacje
+
+**Dodaj stronę**, potem **Nowa aplikacja**. Vhostel pobiera aplikację od jej autorów, pobiera potrzebną wersję PHP, tworzy bazę i wypełnia konfigurację tam, gdzie aplikacja na to pozwala. Resztę kończysz w instalatorze aplikacji.
+
+Własne aplikacje opisuje się w `environment/apps/<nazwa>.yml`, w formacie plików z `src/Vhostel.Core/Defaults/apps`.
+
+Strony z XAMPP, Laragon i WampServer dodasz jednym kliknięciem. Ich pliki zostają na miejscu. Bazy trzeba tam wyeksportować i zaimportować tutaj.
+
+## Aktualizacje
+
+| Co | Jak |
+|---|---|
+| Nowsze wydanie w tej samej linii, np. PHP 8.4.1 do 8.4.9 | **Wersje**, Aktualizacje. Strony zostają w swojej linii: stronie na PHP 7.4 program nie proponuje 8.6 |
+| Nowsza linia PHP dla strony | ustawienia strony. Po jednej linii; po każdej Vhostel otwiera stronę główną, a przy błędzie wraca do ostatniej działającej wersji |
+| Nowsza linia MariaDB, MySQL lub PostgreSQL | ustawienia usługi. Bazy są eksportowane, wczytywane do pustego serwera w nowej wersji i porównywane. Stary katalog danych zostaje na dysku |
+| Vhostel | **Wersje**, Aktualizacje. Instalator uruchamia się tylko wtedy, gdy jego suma SHA-256 zgadza się z opublikowaną |
+
+Pliki danych baz nie są zgodne między liniami wersji, dlatego Vhostel pamięta, która wersja je zapisała, i nie otworzy ich inną linią.
+
+Raz dziennie program pyta producentów o nowsze wersje. Wyłączysz to w ustawieniach albo przez `updateCheck: false`. Nic nie instaluje się samo.
+
+## Diagnostyka
+
+Zakładka **Diagnostyka** sprawdza porty, pakiety Microsoft, wersje PHP, domeny, certyfikat i wolne miejsce. Może też wyłączyć katalogi Vhostela i stron ze skanowania Windows Defender. Duże projekty przyspieszą, ale Defender nie wykryje tam złośliwych plików.
+
+Xdebug włącza się osobno dla każdej strony i czeka na sygnał z rozszerzenia przeglądarki na porcie 9003. Strona może też mieć własną wersję Node.js dla terminala i procesów w tle.
+
 ## Udostępnianie strony
 
 **Udostępnij** w oknie strony nadaje jej publiczny adres HTTPS. Potrzebne jest bezpłatne konto [ngrok](https://ngrok.com). Token jest zapisywany w postaci zaszyfrowanej dla Twojego konta Windows.
@@ -122,6 +159,11 @@ vhostel service add redis --name redis-2
 vhostel site server sklep.test apache
 vhostel share sklep.test
 vhostel composer install                   # z wersją PHP bieżącego projektu
+vhostel app install drupal --domain portal.test
+vhostel db import mariadb sklep D:\sklep.sql.gz
+vhostel update all                         # nowsze wydania w tych samych liniach
+vhostel upgrade site sklep.test 8.5        # nowsza linia PHP, krok po kroku
+vhostel doctor
 ```
 
 ## Dodawanie wersji

@@ -142,6 +142,9 @@ public sealed partial class Home
         return service;
     }
 
+    /** <summary>Own php.ini of a site; it exists only when the site needs one.</summary> */
+    public string SiteIniFile(string domain) => Path.Combine(Sites, Validation.Domain(domain) + ".php.ini");
+
     public string SiteFile(string domain) => Path.Combine(Sites, Validation.Domain(domain) + ".yml");
 
     public void CreateSite(SiteConfig site)
@@ -177,6 +180,8 @@ public sealed partial class Home
 
         return recipes;
     }
+
+    public Dictionary<string, AppRecipe> LoadApps() => LoadLayered<AppRecipe>("apps", app => app.Id);
 
     public Dictionary<string, Profile> LoadProfiles() => LoadLayered<Profile>("profiles", profile => profile.Id);
 

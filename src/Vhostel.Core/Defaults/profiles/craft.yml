@@ -1,0 +1,6 @@
+id: craft
+priority: 15
+detect: ["craft", "web/index.php"]
+docroot: web
+frontController: true
+fallback: "/index.php?p=$uri&$args"

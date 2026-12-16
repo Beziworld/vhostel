@@ -1,0 +1,10 @@
+id: bolt
+name: Bolt
+category: cms
+description: Lekki system treści na Symfony
+homepage: https://boltcms.io
+php: "8.2"
+database: mysql
+docroot: public
+profile: symfony
+package: bolt/project

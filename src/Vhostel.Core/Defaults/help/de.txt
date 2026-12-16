@@ -14,6 +14,8 @@ Websites
   vhostel site docroot <Domain> public   im Browser sichtbarer Root-Ordner ("." ist das Website-Verzeichnis)
   vhostel site server <Domain> nginx|apache|nginx+apache   apache unterstützt .htaccess-Dateien
   vhostel site autostart <Domain> on|off   ob Dienste und Prozesse der Website mit Vhostel starten
+  vhostel site node <Domain> 24    Node.js-Version für Terminal und Prozesse ("-" ist die aus Windows)
+  vhostel site xdebug <Domain> on|off   Debuggen über Port 9003
   vhostel site edit <Domain>       Einstellungsdatei öffnen
   vhostel site config <Domain>     resultierende php.ini und nginx-Konfiguration
   vhostel site remove <Domain>     Website aus Vhostel entfernen (Projektdateien bleiben)
@@ -31,6 +33,23 @@ Datenbanken
   vhostel db list <Dienst>
   vhostel db create <Dienst> <Name>
   vhostel db drop <Dienst> <Name> --yes
+  vhostel db export <Dienst> <Name> <Datei.sql|Datei.sql.gz>
+  vhostel db import <Dienst> <Name> <Datei.sql|.sql.gz|.zip>
+  vhostel db backup <Dienst> <Name>       Kopie im Verzeichnis backups
+  vhostel db backups <Dienst> <Name>      Liste der Kopien
+  vhostel db restore <Dienst> <Name> <Kopie> --yes
+
+Anwendungen
+  vhostel app list                 Katalog der Anwendungen
+  vhostel app install <ID oder Composer-Paket> [--domain blog.test] [--path D:\www\blog] [--php 8.5] [--database Dienst|-]
+  vhostel scan [Verzeichnis] [--add]   Websites aus XAMPP, Laragon und WampServer
+
+Aktualisierungen
+  vhostel update                   was eine neuere Version hat
+  vhostel update all | <Komponente>  Aktualisierung innerhalb der Linie, z. B. 8.4.1 auf 8.4.9
+  vhostel update self              neuere Version von Vhostel
+  vhostel upgrade site <Domain> 8.5        neuere PHP-Linie, schrittweise mit Prüfung der Website
+  vhostel upgrade service <Name> 9.7       neuere Datenbanklinie mit Übernahme der Daten
 
 Website im Internet zeigen (ngrok)
   vhostel install ngrok
@@ -53,6 +72,9 @@ Windows-Pakete
 
 System
   vhostel hosts                    Domains in die hosts-Datei schreiben (Administratorrechte)
+  vhostel doctor                   Prüfung von Ports, Versionen, Domains und Zertifikat
+  vhostel dns on|off               lokales DNS statt hosts-Datei (eine Administratorzustimmung)
+  vhostel defender on|off          Verzeichnisse von Vhostel und der Websites von der Überprüfung ausschließen
   vhostel trust | untrust          lokalen HTTPS-Zertifikaten vertrauen
 
 Werkzeuge mit der PHP-Version des aktuellen Projekts

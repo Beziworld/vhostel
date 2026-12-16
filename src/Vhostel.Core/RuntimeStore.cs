@@ -126,13 +126,20 @@ public sealed class RuntimeStore(Home home)
 
     public static List<Offer> ParseHtmlIndex(string html, RecipeSource source) =>
         [.. Regex.Matches(html, source.Pattern).DistinctBy(match => match.Value).Select(match => new Offer(
-            match.Groups[1].Value,
+            VersionOf(match),
             RequireHttps(Expand(source.Download, match)),
-            null,
+            match.Groups["sha256"] is { Success: true } digest ? digest.Value : null,
             source.Checksum == "" ? null : RequireHttps(Expand(source.Checksum, match))))];
 
-    private static string Expand(string template, Match match) =>
-        template.Replace("{match}", match.Value).Replace("{version}", match.Groups[1].Value);
+    /** <summary>The named group "version", or the first group of patterns without names.</summary> */
+    private static string VersionOf(Match match) => match.Groups["version"] is { Success: true } named ? named.Value : match.Groups[1].Value;
+
+    /** <summary>Fills an address with {match}, {version}, {line} meaning its first two numbers, and any group by name or number.</summary> */
+    private static string Expand(string template, Match match) => match.Groups.Values.Aggregate(
+        template.Replace("{match}", match.Value).Replace("{version}", VersionOf(match)).Replace("{line}", Line(VersionOf(match))),
+        (text, group) => text.Replace($"{{{group.Name}}}", group.Value));
+
+    public static string Line(string version) => string.Join('.', version.Split('.').Take(2));
 
     /** <summary>Reads stable GitHub releases together with the digests computed by GitHub.</summary> */
     public static List<Offer> ParseGitHubReleases(string json, string pattern)
@@ -238,13 +245,13 @@ public sealed class RuntimeStore(Home home)
         return [.. candidates.Where((_, index) => published[index])];
     }
 
-    /** <summary>Finds the SHA-256 checksum in a file that may list other algorithms as well.</summary> */
-    public static string ParseChecksum(string text, Uri source) =>
-        Regex.Match(text, @"\b[0-9A-Fa-f]{64}\b") is { Success: true } match
+    /** <summary>Finds the SHA-256 checksum in a file that may list other algorithms and other files as well.</summary> */
+    public static string ParseChecksum(string text, Uri source, string file = "") =>
+        Regex.Match(text.Split('\n').FirstOrDefault(line => file != "" && line.TrimEnd().EndsWith(" " + file, StringComparison.Ordinal)) ?? text, @"\b[0-9A-Fa-f]{64}\b") is { Success: true } match
             ? match.Value
             : throw new VhostelException($"Plik {source} nie zawiera sumy SHA-256.");
 
-    private static async Task<string> GetTextAsync(Uri url)
+    public static async Task<string> GetTextAsync(Uri url)
     {
         try
         {
@@ -267,20 +274,10 @@ public sealed class RuntimeStore(Home home)
         }
 
         RequirePackages(recipe, offer.Version);
-        var expected = offer.Checksum is null ? offer.Sha256 : ParseChecksum(await GetTextAsync(offer.Checksum), offer.Checksum);
         var archive = Path.Combine(home.Run, $"download-{Guid.NewGuid():N}.zip");
         try
         {
-            log(Tr($"Pobieranie {offer.Url}"));
-            var hash = await DownloadAsync(offer.Url, archive, progress);
-            if (expected is null)
-            {
-                log(Tr("Uwaga: źródło nie podaje sumy SHA-256, autentyczność opiera się na HTTPS."));
-            }
-            else if (!string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new VhostelException($"Suma SHA-256 pliku {offer.Url} jest nieprawidłowa. Plik odrzucono.");
-            }
+            var hash = await DownloadAsync(offer, archive, log, progress);
 
             // Some tools are published as a single file instead of an archive.
             return offer.Url.AbsolutePath.EndsWith(".php", StringComparison.Ordinal)
@@ -291,6 +288,32 @@ public sealed class RuntimeStore(Home home)
         {
             File.Delete(archive);
         }
+    }
+
+    /** <summary>Downloads the archive of a version without installing it as a component.</summary> */
+    public async Task DownloadAsync(Recipe recipe, string specification, string target, Action<string> log, Action<int>? progress)
+    {
+        var offer = (await AvailableAsync(recipe)).FirstOrDefault(item => Matches(item.Version, specification))
+            ?? throw new VhostelException($"Wydawca nie oferuje teraz {recipe.Name} {specification}.");
+        await DownloadAsync(offer, target, log, progress);
+    }
+
+    /** <summary>Downloads a file, accepts it only with a matching checksum and returns that checksum.</summary> */
+    public static async Task<string> DownloadAsync(Offer offer, string target, Action<string> log, Action<int>? progress)
+    {
+        var expected = offer.Checksum is null ? offer.Sha256 : ParseChecksum(await GetTextAsync(offer.Checksum), offer.Checksum, Path.GetFileName(offer.Url.AbsolutePath));
+        log(Tr($"Pobieranie {offer.Url}"));
+        var hash = await DownloadAsync(offer.Url, target, progress);
+        if (expected is null)
+        {
+            log(Tr("Uwaga: źródło nie podaje sumy SHA-256, autentyczność opiera się na HTTPS."));
+        }
+        else if (!string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new VhostelException($"Suma SHA-256 pliku {offer.Url} jest nieprawidłowa. Plik odrzucono.");
+        }
+
+        return hash;
     }
 
     /** <summary>Links an existing directory without copying it, or unpacks a local archive.</summary> */
@@ -539,7 +562,7 @@ public sealed class RuntimeStore(Home home)
         {
             Timeout = TimeSpan.FromMinutes(10),
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Vhostel/0.2");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Vhostel/0.3");
         return client;
     }
 }

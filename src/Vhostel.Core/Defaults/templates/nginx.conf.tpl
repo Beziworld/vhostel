@@ -29,7 +29,16 @@ http {
         listen {{address}}:{{https_port}} ssl default_server;
         server_name _;
         ssl_reject_handshake on;
-        return 404;
+
+        location / {
+            return 404;
+        }
+
+        # Tells which configuration is in effect after a reload.
+        location = /.vhostel {
+            default_type text/plain;
+            return 200 "{{generation}}";
+        }
     }
 
 {{sites}}

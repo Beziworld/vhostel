@@ -1,0 +1,13 @@
+id: piwigo
+name: Piwigo
+category: tool
+description: Galeria zdjęć
+homepage: https://piwigo.org
+php: "7.4"
+database: mysql
+profile: php
+sources:
+  - type: html-index
+    url: https://api.github.com/repos/Piwigo/Piwigo/releases?per_page=30
+    pattern: '"tag_name":\s*"(\d+(?:\.\d+)+)"'
+    download: 'https://piwigo.org/download/dlcounter.php?code={version}'

@@ -2,6 +2,32 @@
 
 Numery wersji są zgodne z [Semantic Versioning](https://semver.org/lang/pl/).
 
+## [0.3.0] - 2026-12-17
+
+### Dodane
+
+- Katalog ponad 40 aplikacji instalowanych jednym kliknięciem oraz instalacja dowolnego pakietu Composera.
+- Import, eksport i kopie baz danych. Kopia powstaje przed importem, przywróceniem i usunięciem.
+- Aktualizacja składników w obrębie ich linii wersji oraz aktualizacja samego Vhostela.
+- Przejście strony na nowszą linię PHP krok po kroku, ze sprawdzeniem po każdym kroku i powrotem do ostatniej działającej wersji.
+- Przejście MariaDB, MySQL i PostgreSQL na nowszą linię razem ze wszystkimi bazami.
+- Composer jako część programu: instaluje się z PHP, aktualizuje jak inne składniki i ma przyciski do zależności strony.
+- Własny plik `php.ini` każdej strony, edytowany w jej ustawieniach.
+- Diagnostyka portów, pakietów, wersji, domen i certyfikatu.
+- Lokalny DNS: nowe domeny działają bez pytania o zgodę administratora.
+- Przełącznik Xdebug i wersja Node.js dla każdej strony.
+- Dodawanie stron z XAMPP, Laragon i WampServer.
+- Wybór domyślnej wersji PHP w ustawieniach.
+
+### Zmienione
+
+- Dodanie nowszej wersji PHP nie zmienia już stron bez własnej wersji.
+- Serwer baz nie otwiera plików danych zapisanych przez inną linię wersji.
+
+### Naprawione
+
+- Zmiana wersji PHP działa od razu po zakończeniu polecenia. Wcześniej przez chwilę mogła odpowiadać poprzednia wersja.
+
 ## [0.2.0] - 2026-12-16
 
 ### Dodane
@@ -54,5 +80,6 @@ Pierwsze wydanie publiczne.
 - Instalator pobierający brakujące pakiety Microsoft.
 - Autostart z Windows, ikona stanu przy zegarze i polecenie `vhostel` w terminalu.
 
+[0.3.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.1.0

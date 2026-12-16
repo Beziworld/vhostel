@@ -1,0 +1,9 @@
+id: slim
+name: Slim
+category: framework
+description: Mały framework do API
+homepage: https://www.slimframework.com
+php: "7.4"
+docroot: public
+profile: front
+package: slim/slim-skeleton

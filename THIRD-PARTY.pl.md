@@ -28,4 +28,9 @@ Tych programów nie ma w Vhostelu. Pochodzą bezpośrednio od producentów i maj
 | Mailpit | MIT | https://mailpit.axllent.org |
 | phpMyAdmin | GPL-2.0 | https://www.phpmyadmin.net |
 | Adminer | Apache-2.0 lub GPL-2.0 | https://www.adminer.org |
+| Node.js | MIT | https://nodejs.org |
+| Composer | MIT | https://getcomposer.org |
+| Xdebug | Xdebug License | https://xdebug.org |
 | ngrok | komercyjna, dostępny plan bezpłatny | https://ngrok.com |
+
+Aplikacje z katalogu, np. WordPress czy Drupal, są pobierane od ich autorów i mają własne licencje, podane na stronach projektów.

@@ -1,0 +1,12 @@
+id: processwire
+priority: 50
+detect: ["wire/core/ProcessWire.php"]
+frontController: true
+fallback: "/index.php?it=$uri&$args"
+nginx: |
+  location ~* /(site|wire)/.*\.(inc|info|module|tpl|sql)(\.php)?$ {
+      return 404;
+  }
+  location ~* /site/assets/(cache|logs|backups|sessions|config|install|tmp)/ {
+      return 404;
+  }

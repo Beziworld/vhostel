@@ -45,6 +45,10 @@ public sealed class Settings
 
     public bool WebAutostart { get; set; } = true;
 
+    /** <summary>Whether the window asks vendors once a day for newer versions.</summary> */
+    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.Preserve)]
+    public bool UpdateCheck { get; set; } = true;
+
     /** <summary>What an AI agent connected through MCP may do: off, read, manage or full.</summary> */
     public string Mcp { get; set; } = "off";
 
@@ -112,6 +116,12 @@ public sealed class SiteConfig
     public string RedisServer { get; set; } = "";
     public int RedisDatabase { get; set; }
 
+    /** <summary>Debugger of this site; other sites keep full speed.</summary> */
+    public bool Xdebug { get; set; }
+
+    /** <summary>Node.js line or version for the terminal and the background processes; empty uses the one from Windows.</summary> */
+    public string Node { get; set; } = "";
+
     public int Workers { get; set; }
     public List<string> Extensions { get; set; } = [];
     public Dictionary<string, string> Env { get; set; } = [];
@@ -145,6 +155,12 @@ public sealed class Profile
     public List<string> Detect { get; set; } = [];
     public string Docroot { get; set; } = "";
     public bool FrontController { get; set; }
+
+    /** <summary>Last argument of try_files; empty selects index.php for applications with a front controller.</summary> */
+    public string Fallback { get; set; } = "";
+
+    /** <summary>Excludes the profile from detection, so that it is only used when chosen.</summary> */
+    public bool Manual { get; set; }
     public string Nginx { get; set; } = "";
 }
 
@@ -227,6 +243,54 @@ public sealed class RecipeDetect
     /** <summary>Arguments printing the version; without them the pattern is applied to the file content.</summary> */
     public List<string> Args { get; set; } = [];
     public string Pattern { get; set; } = "";
+}
+
+/** <summary>An application that the program can install as a new site, stored in apps/{id}.yml.</summary> */
+public sealed class AppRecipe
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+
+    /** <summary>Group in the catalogue: cms, shop, forum, wiki, tool or framework.</summary> */
+    public string Category { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Homepage { get; set; } = "";
+
+    /** <summary>Lowest supported PHP line.</summary> */
+    public string Php { get; set; } = "";
+
+    /** <summary>mysql when required, optional when the application works without it, otherwise empty.</summary> */
+    public string Database { get; set; } = "";
+    public string Docroot { get; set; } = "";
+    public string Profile { get; set; } = "";
+
+    /** <summary>Composer package; replaces Sources.</summary> */
+    public string Package { get; set; } = "";
+    public List<RecipeSource> Sources { get; set; } = [];
+
+    /** <summary>Archive inside the downloaded one that contains the application.</summary> */
+    public string Inner { get; set; } = "";
+
+    /** <summary>Directory of the archive that contains the application.</summary> */
+    public string Root { get; set; } = "";
+    public List<AppFile> Files { get; set; } = [];
+
+    /** <summary>Arguments of a PHP command that prepares a newly connected database.</summary> */
+    public List<string> Migrate { get; set; } = [];
+
+    public Recipe AsRecipe() => new() { Id = Id, Name = Name, Sources = Sources };
+}
+
+/** <summary>A configuration file created from an example; an empty From creates an empty file. Values accept {{placeholders}}.</summary> */
+public sealed class AppFile
+{
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+
+    /** <summary>Skips the file when the application is installed without a database.</summary> */
+    public bool Database { get; set; }
+    public Dictionary<string, string> Replace { get; set; } = [];
+    public Dictionary<string, string> Env { get; set; } = [];
 }
 
 /** <summary>Manifest of an installed or linked component version.</summary> */

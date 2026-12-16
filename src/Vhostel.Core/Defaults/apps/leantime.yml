@@ -1,0 +1,13 @@
+id: leantime
+name: Leantime
+category: tool
+description: Zarządzanie projektami
+homepage: https://leantime.io
+php: "8.2"
+database: mysql
+docroot: public
+profile: front
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/Leantime/leantime/releases?per_page=30
+    pattern: '^Leantime-v[\d.]+\.zip$'

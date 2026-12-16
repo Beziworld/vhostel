@@ -1,0 +1,10 @@
+id: aimeos
+name: Aimeos
+category: shop
+description: Platforma sprzedaży na Laravelu
+homepage: https://aimeos.org
+php: "8.1"
+database: mysql
+docroot: public
+profile: laravel
+package: aimeos/aimeos

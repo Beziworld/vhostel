@@ -115,7 +115,16 @@ public static class Services
         {
             Graceful = true,
             Ready = (endpoint.Address, endpoint.Port),
-            Prepare = definition.Init is { } init ? () => Initialise(runtime, init, data, values) : null,
+            Prepare = () =>
+            {
+                var problem = definition.Init is { } init ? Initialise(runtime, init, data, values) : null;
+                if (problem is null && definition.PerLine)
+                {
+                    DataFiles.Record(home, service.Name, runtime.Version);
+                }
+
+                return problem;
+            },
         };
     }
 

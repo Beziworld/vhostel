@@ -1,0 +1,11 @@
+id: grav
+name: Grav
+category: cms
+description: Szybki system treści w plikach, bez bazy danych
+homepage: https://getgrav.org
+php: "8.3"
+profile: grav
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/getgrav/grav/releases?per_page=30
+    pattern: '^grav-admin-v[\d.]+\.zip$'

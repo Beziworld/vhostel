@@ -1,0 +1,14 @@
+id: grav
+priority: 50
+detect: ["system/src/Grav", "user"]
+frontController: true
+nginx: |
+  location ~* /(\.git|cache|bin|logs|backup|tests)/.*$ {
+      return 404;
+  }
+  location ~* /(system|vendor)/.*\.(txt|xml|md|html|htm|json|yaml|yml|php|phar|twig)$ {
+      return 404;
+  }
+  location ~* /user/.*\.(txt|md|json|yaml|yml|php|twig)$ {
+      return 404;
+  }

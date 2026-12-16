@@ -53,6 +53,34 @@ public sealed class ServicesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Data_is_never_opened_by_another_release_line()
+    {
+        await using (var engine = new Engine(_home, _ => { }))
+        {
+            await engine.ApplyAsync();
+            await WaitAsync(engine, "running");
+        }
+
+        Assert.Equal("1.2.3", DataFiles.Version(_home, "fakedb"));
+        await ImportAsync("2.0.1");
+        var recipe = _home.LoadRecipes()["fakedb"];
+        string Version(string wanted) => DataFiles.Resolve(_home, new RuntimeStore(_home), recipe, new ServiceConfig { Name = "fakedb", Component = "fakedb", Version = wanted }).Version;
+        Assert.Equal("1.2.3", Version("1.2"));
+        Assert.Equal("1.2.3", Version(""));
+        Assert.Contains("1.2.3", Assert.Throws<VhostelException>(() => Version("2.0")).Message);
+    }
+
+    [Theory]
+    [InlineData("PG_VERSION", "17\n", "17")]
+    [InlineData("mariadb_upgrade_info", "10.11.6-MariaDB", "10.11.6")]
+    [InlineData("mysql_upgrade_history", "{\"upgrade_history\":[{\"version\":\"8.0.40\"},{\"version\":\"8.4.3\"}]}", "8.4.3")]
+    public void Version_of_older_data_is_read_from_the_notes_of_the_server(string file, string content, string expected)
+    {
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(_home.Data, "old")).FullName, file), content);
+        Assert.Equal(expected, DataFiles.Version(_home, "old"));
+    }
+
+    [Fact]
     public async Task Service_is_started_stopped_and_restarted_without_a_web_server()
     {
         await using var engine = new Engine(_home, _ => { });

@@ -1,0 +1,16 @@
+id: dolibarr
+name: Dolibarr
+category: tool
+description: ERP i CRM dla małych firm
+homepage: https://www.dolibarr.org
+php: "7.4"
+database: mysql
+docroot: htdocs
+profile: php
+sources:
+  - type: html-index
+    url: https://api.github.com/repos/Dolibarr/dolibarr/releases?per_page=30
+    pattern: '"tag_name":\s*"(?<tag>v?(?<version>\d+(?:\.\d+)+))"'
+    download: 'https://github.com/Dolibarr/dolibarr/archive/refs/tags/{tag}.zip'
+files:
+  - to: htdocs/conf/conf.php

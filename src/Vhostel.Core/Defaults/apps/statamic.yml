@@ -1,0 +1,9 @@
+id: statamic
+name: Statamic
+category: cms
+description: System treści na Laravelu, bez bazy danych
+homepage: https://statamic.com
+php: "8.3"
+docroot: public
+profile: laravel
+package: statamic/statamic

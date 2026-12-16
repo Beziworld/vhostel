@@ -1,0 +1,16 @@
+id: mybb
+name: MyBB
+category: forum
+description: Lekkie forum dyskusyjne
+homepage: https://mybb.com
+php: "7.4"
+database: mysql
+profile: php
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/mybb/mybb/releases?per_page=30
+    pattern: '^mybb_\d+\.zip$'
+root: Upload
+files:
+  - from: inc/config.default.php
+    to: inc/config.php

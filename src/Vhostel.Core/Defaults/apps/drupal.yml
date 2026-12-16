@@ -1,0 +1,10 @@
+id: drupal
+name: Drupal
+category: cms
+description: System dla rozbudowanych serwisów
+homepage: https://www.drupal.org
+php: "8.5"
+database: mysql
+docroot: web
+profile: drupal
+package: drupal/recommended-project

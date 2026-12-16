@@ -30,6 +30,10 @@ public sealed class McpServer(Home home, string commandLineTool)
     private static readonly Parameter Domain = new("domain", "Domain of the site, for example shop.test");
     private static readonly Parameter Service = new("service", "Name of the service, for example mariadb or redis-2");
 
+    private static readonly Parameter Name = new("name", "Name of the database");
+    private static readonly Parameter Kind = new("kind", "site or service");
+    private static readonly Parameter Target = new("name", "Domain of the site or name of the service");
+
     private readonly Operations _operations = new(home);
 
     private sealed record Parameter(string Name, string Description, bool Required = true, string Type = "string");
@@ -186,6 +190,15 @@ public sealed class McpServer(Home home, string commandLineTool)
             [Service, new("database", "Database number, 0 by default", false), new("pattern", "Pattern such as cache:*", false)],
             async a => await Redis.KeysAsync(Server(a), Nullable(a, "database") ?? "0", Text(a, "pattern"))),
 
+        new("list_apps", ReadOnly, "Lists applications that can be installed with install_app: CMS, shops, forums, wikis, tools and frameworks.", [],
+            _ => Value(home.LoadApps().Values.Select(app => new { app.Id, app.Name, app.Category, minimumPhp = app.Php, app.Database, composerPackage = app.Package }))),
+        new("list_backups", ReadOnly, "Lists stored copies of a database, newest first.", [Service, Name], a => Value(Backups.List(home, Text(a, "service"), Text(a, "name")))),
+        new("diagnose", ReadOnly, "Checks ports, PHP versions, Windows packages, domain names, certificates and disk space.", [], async _ => await Diagnostics.RunAsync(home)),
+        new("check_updates", ReadOnly, "Compares installed versions with those offered by their vendors. Nothing is installed.", [], async _ => await new Updates(home, commandLineTool).CheckAsync(true)),
+        new("upgrade_paths", ReadOnly, "Lists newer release lines for a site (PHP) or a database service, with the intermediate steps.", [Kind, Target], async a =>
+            Text(a, "kind") == "site" ? await Upgrade().SitePathsAsync(Text(a, "name")) : await Upgrade().ServicePathsAsync(Text(a, "name"))),
+        new("find_sites", ReadOnly, "Lists sites of XAMPP, Laragon and WampServer found on this computer that are not added yet.", [], _ => Value(SiteImport.Find(home, SiteImport.Locate()))),
+
         new("start_environment", Manage, "Starts the supervisor with everything marked for autostart.", [], async _ =>
         {
             await Supervisor.StartAsync(home, commandLineTool);
@@ -245,6 +258,57 @@ public sealed class McpServer(Home home, string commandLineTool)
 
                 return null;
             }),
+        new("backup_database", Manage, "Stores a compressed copy of a database.", [Service, Name], async a => await Backups.CreateAsync(home, Server(a), Text(a, "name"))),
+        new("export_database", Manage, "Writes a database to an SQL file; a name ending with .gz is compressed.", [Service, Name, new("file", "Absolute path of the new file")], async a =>
+        {
+            var file = Text(a, "file");
+            if (File.Exists(file) || !Path.IsPathFullyQualified(file) || !(file.EndsWith(".sql", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".sql.gz", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new VhostelException("Podaj pełną ścieżkę nowego pliku .sql albo .sql.gz.");
+            }
+
+            await Backups.ExportAsync(home, Server(a), Text(a, "name"), file);
+            return null;
+        }),
+        new("install_app", Manage, "Downloads an application or creates a project from a Composer package, with its site and database. Takes several minutes. The directory must be new or empty.",
+            [
+                new("app", "Identifier from list_apps, or a Composer package such as vendor/name"), new("domain", "Domain of the new site, for example shop.test"),
+                new("path", "Absolute path; by default a directory of the program", false), new("php", "PHP line; chosen automatically by default", false), new("service", "Database service; chosen automatically by default, - for none", false),
+            ],
+            async a =>
+            {
+                var domain = Validation.Domain(Text(a, "domain"));
+                var isPackage = Text(a, "app").Contains('/');
+                var result = await new AppCatalog(home, commandLineTool, _ => { }).InstallAsync(new AppRequest(isPackage ? "" : Text(a, "app"), Nullable(a, "path") ?? AppCatalog.SuggestPath(home, domain), domain)
+                {
+                    Package = isPackage ? Text(a, "app") : "", Php = Text(a, "php"), DatabaseServer = Text(a, "service"),
+                });
+                return new { result.Domain, result.Path, result.Php, result.DatabaseName, databaseConfigured = result.Configured, result.Warnings, reload = await ReloadAsync() };
+            }),
+        new("set_xdebug", Manage, "Turns the PHP debugger of a site on or off and downloads it when needed.", [Domain, new("enabled", "true or false", true, "boolean")], async a =>
+        {
+            await _operations.SetXdebugAsync(Text(a, "domain"), bool.Parse(Text(a, "enabled")), _ => { });
+            return await ReloadAsync();
+        }),
+        new("set_php_ini", Manage, "Replaces the own php.ini of a site, which overrides global settings. An empty text removes it.", [Domain, new("text", "php.ini directives, one per line", false)], async a =>
+        {
+            _operations.SaveSiteIni(Text(a, "domain"), Text(a, "text"));
+            return await ReloadAsync();
+        }),
+        new("composer", Manage, "Runs Composer in the project of a site, with the PHP version of that site.", [Domain, new("command", "install, update, require or remove"), new("package", "Package for require and remove, for example monolog/monolog or monolog/monolog:^3", false)], async a =>
+        {
+            var output = new List<string>();
+            var site = home.LoadSites().Find(item => item.Domain == Text(a, "domain")) ?? throw new VhostelException($"Nie ma strony {Text(a, "domain")}.");
+            await Composer.RunForSiteAsync(home, site, Text(a, "command"), Text(a, "package"), output.Add);
+            return new { output = string.Join('\n', output.TakeLast(60)) };
+        }),
+        new("apply_update", Manage, "Installs a newer version reported by check_updates within the same release line.", [new("component", "Component from check_updates"), new("installed", "Installed version from check_updates")], async a =>
+        {
+            var updates = new Updates(home, commandLineTool);
+            var update = (await updates.CheckAsync(false)).Components.Find(item => item.Component == Text(a, "component") && item.Installed == Text(a, "installed"))
+                ?? throw new VhostelException("Ta wersja jest już aktualna.");
+            return new { warnings = await updates.ApplyAsync(update, _ => { }) };
+        }),
         new("update_hosts", Manage, "Writes the domains of all sites to the Windows hosts file. Windows asks the user for permission.", [], _ =>
         {
             _operations.UpdateHosts(commandLineTool);
@@ -269,10 +333,15 @@ public sealed class McpServer(Home home, string commandLineTool)
             _operations.RemoveService(Text(a, "service"));
             return await ReloadAsync();
         }),
-        new("drop_database", Full, "Permanently deletes a database with its data; in Redis empties the numbered database.", [Service, new("name", "Name of the database, or its number in Redis")], async a =>
+        new("import_database", Full, "Runs an SQL file (.sql, .gz or .zip) in a database. The previous content is copied first.", [Service, Name, new("file", "Absolute path of the file")],
+            async a => new { previousContent = (await Backups.ImportAsync(home, Server(a), Text(a, "name"), Text(a, "file")))?.File }),
+        new("restore_database", Full, "Replaces a database by a copy from list_backups. The previous content is copied first.", [Service, Name, new("file", "File name from list_backups")],
+            async a => new { previousContent = (await Backups.RestoreAsync(home, Server(a), Text(a, "name"), Text(a, "file")))?.File }),
+        new("upgrade", Full, "Moves a site (PHP) or a database service to a newer release line in verified steps; a failed step is undone. Confirm with the user first.", [Kind, Target, new("line", "Line from upgrade_paths")], async a =>
+            Text(a, "kind") == "site" ? await Upgrade().UpgradeSiteAsync(Text(a, "name"), Text(a, "line")) : await Upgrade().UpgradeServiceAsync(Text(a, "name"), Text(a, "line"))),
+        new("drop_database", Full, "Deletes a database; a copy of its content stays in list_backups. In Redis empties the numbered database without a copy.", [Service, new("name", "Name of the database, or its number in Redis")], async a =>
         {
-            await Databases.DropAsync(home, Server(a), Text(a, "name"));
-            return null;
+            return new { previousContent = (await Backups.DropAsync(home, Server(a), Text(a, "name")))?.File };
         }),
         new("uninstall_version", Full, "Removes an installed version that nothing uses.", [new("component", "For example php"), new("version", "Exact version")], a =>
         {
@@ -281,6 +350,8 @@ public sealed class McpServer(Home home, string commandLineTool)
             return Value(null);
         }),
     ];
+
+    private Upgrades Upgrade() => new(home, commandLineTool, _ => { });
 
     private Endpoint Server(JsonElement arguments) => Databases.Running(home, Text(arguments, "service"));
 

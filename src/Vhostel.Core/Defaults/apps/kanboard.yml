@@ -1,0 +1,12 @@
+id: kanboard
+name: Kanboard
+category: tool
+description: Tablica kanban, bez konfiguracji bazy
+homepage: https://kanboard.org
+php: "8.1"
+profile: front
+sources:
+  - type: html-index
+    url: https://api.github.com/repos/kanboard/kanboard/releases?per_page=30
+    pattern: '"tag_name":\s*"(?<tag>v?(?<version>\d+(?:\.\d+)+))"'
+    download: 'https://github.com/kanboard/kanboard/archive/refs/tags/{tag}.zip'
