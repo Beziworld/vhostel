@@ -1,0 +1,5 @@
+id: laravel
+priority: 10
+detect: ["artisan", "public/index.php"]
+docroot: public
+frontController: true

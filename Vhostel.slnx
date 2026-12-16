@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Vhostel.App/Vhostel.App.csproj" />
+    <Project Path="src/Vhostel.Cli/Vhostel.Cli.csproj" />
+    <Project Path="src/Vhostel.Core/Vhostel.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Vhostel.Tests/Vhostel.Tests.csproj" />
+  </Folder>
+</Solution>

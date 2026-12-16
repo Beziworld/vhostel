@@ -1,0 +1,9 @@
+
+# Dostępne pola (usuń znak #, aby użyć):
+# version: "11.8"                # linia albo dokładna wersja; puste oznacza najnowszą
+# port: 3307                     # gdy port jest zajęty, Vhostel wybiera następny wolny
+# address: 127.0.0.1             # domyślnie adres z ustawień globalnych
+# password: tajne                # hasło konta root, którego ma używać phpMyAdmin
+# args: --verbose                # dodatkowe argumenty programu
+# config: |                      # dopisywane do pliku konfiguracyjnego serwera
+#   max_allowed_packet = 64M

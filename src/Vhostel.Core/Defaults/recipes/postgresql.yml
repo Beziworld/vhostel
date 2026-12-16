@@ -1,0 +1,31 @@
+id: postgresql
+name: PostgreSQL
+description: Relacyjna baza danych, konto postgres bez hasła
+lineParts: 1
+sources:
+  - type: postgresql
+    url: https://www.postgresql.org/versions.json
+detect:
+  file: bin/postgres.exe
+  args: ["--version"]
+  pattern: 'PostgreSQL\) (\d+\.\d+)'
+requires:
+  - package: vc14
+service:
+  scheme: postgres
+  port: 5432
+  perLine: true
+  init:
+    creates: PG_VERSION
+    file: bin/initdb.exe
+    # Password-free access is limited by the server to connections from this computer.
+    args: '-D "{{data}}" -U postgres -A trust -E UTF8 --locale=C'
+  run:
+    file: bin/postgres.exe
+    args: '-D "{{data}}" -c "config_file={{config}}"'
+  configFile: postgresql.conf
+  config: |
+    listen_addresses = '{{address}}'
+    port = {{port}}
+    shared_buffers = 256MB
+    {{user}}

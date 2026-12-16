@@ -1,0 +1,5 @@
+id: symfony
+priority: 20
+detect: ["bin/console", "public/index.php"]
+docroot: public
+frontController: true

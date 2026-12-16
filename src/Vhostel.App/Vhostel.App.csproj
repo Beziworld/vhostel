@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Vhostel.App</AssemblyName>
+    <!-- Shown by Windows as the program name in notifications and in Task Manager. -->
+    <AssemblyTitle>Vhostel</AssemblyTitle>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>vhostel.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <ProjectReference Include="..\Vhostel.Core\Vhostel.Core.csproj" />
+    <ProjectReference Include="..\Vhostel.Cli\Vhostel.Cli.csproj" />
+    <Content Include="..\..\licenses\*.txt" LinkBase="licenses" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\CHANGELOG*.md;..\..\THIRD-PARTY*.md;..\..\LICENSE" LinkBase="." CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The package also references its WPF control, which conflicts with a Windows Forms application. -->
+  <Target Name="RemoveWpfControl" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <Using Include="Vhostel.Core.Language" Static="true" />
+  </ItemGroup>
+
+</Project>

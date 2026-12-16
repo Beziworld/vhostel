@@ -1,0 +1,13 @@
+id: phpmyadmin
+name: phpMyAdmin
+description: Zarządzanie bazami w przeglądarce
+supported: ["5"]
+sources:
+  - type: html-index
+    url: https://www.phpmyadmin.net/downloads/
+    pattern: 'phpMyAdmin-(\d+\.\d+\.\d+)-all-languages\.zip'
+    download: https://files.phpmyadmin.net/phpMyAdmin/{version}/{match}
+    checksum: https://files.phpmyadmin.net/phpMyAdmin/{version}/{match}.sha256
+detect:
+  file: package.json
+  pattern: '"version": "(\d+\.\d+\.\d+)"'

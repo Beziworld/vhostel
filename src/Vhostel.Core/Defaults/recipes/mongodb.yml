@@ -1,0 +1,20 @@
+id: mongodb
+name: MongoDB
+description: Baza dokumentowa, wymaga rozszerzenia mongodb w PHP
+supported: ["7.0", "8.0", "8.2", "9.0"]
+sources:
+  - type: mongodb
+    url: https://downloads.mongodb.org/current.json
+detect:
+  file: bin/mongod.exe
+  args: ["--version"]
+  pattern: 'db version v(\d+\.\d+\.\d+)'
+requires:
+  - package: vc14
+service:
+  scheme: mongodb
+  port: 27017
+  perLine: true
+  run:
+    file: bin/mongod.exe
+    args: '--dbpath "{{data}}" --bind_ip {{address}} --port {{port}}'

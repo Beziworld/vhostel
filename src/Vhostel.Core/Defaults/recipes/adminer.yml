@@ -1,0 +1,10 @@
+id: adminer
+name: Adminer
+description: Zarządzanie MySQL, MariaDB i PostgreSQL w przeglądarce
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/vrana/adminer/releases?per_page=10
+    pattern: '^adminer-\d+\.\d+\.\d+\.php$'
+detect:
+  file: adminer.php
+  pattern: 'adminer-(\d+\.\d+\.\d+)'

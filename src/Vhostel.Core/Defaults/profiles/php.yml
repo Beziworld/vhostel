@@ -1,0 +1,4 @@
+id: php
+priority: 1000
+detect: []
+frontController: false

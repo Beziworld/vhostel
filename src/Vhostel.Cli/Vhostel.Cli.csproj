@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>vhostel</AssemblyName>
+    <ApplicationIcon>vhostel.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Vhostel.Core\Vhostel.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Vhostel.Core.Language" Static="true" />
+  </ItemGroup>
+
+</Project>

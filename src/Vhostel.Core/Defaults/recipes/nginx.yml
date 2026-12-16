@@ -1,0 +1,12 @@
+id: nginx
+name: nginx
+sources:
+  - type: html-index
+    url: https://nginx.org/en/download.html
+    # An even minor number denotes the stable branch.
+    pattern: 'nginx-(\d+\.\d*[02468]\.\d+)\.zip'
+    download: https://nginx.org/download/{match}
+detect:
+  file: nginx.exe
+  args: ["-v"]
+  pattern: 'nginx/(\d+\.\d+\.\d+)'

@@ -1,0 +1,23 @@
+id: php
+name: PHP
+# Lines accepted by this recipe. Extending support means editing this list only.
+supported: ["5.6", "7.0", "7.1", "7.2", "7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]
+sources:
+  # Current releases with SHA-256 checksums.
+  - type: php-releases
+    url: https://downloads.php.net/~windows/releases/releases.json
+    variant: nts-x64
+  # Older and superseded releases; the vendor publishes no checksums here.
+  - type: html-index
+    url: https://downloads.php.net/~windows/releases/archives/
+    pattern: 'php-(\d+\.\d+\.\d+)-nts-Win32-([A-Za-z0-9]+)-x64\.zip'
+    download: https://downloads.php.net/~windows/releases/archives/{match}
+detect:
+  file: php-cgi.exe
+  args: ["-n", "-v"]
+  pattern: 'PHP (\d+\.\d+\.\d+)'
+requires:
+  - package: vc2012
+    lines: ["5.6"]
+  - package: vc14
+    lines: ["7", "8"]

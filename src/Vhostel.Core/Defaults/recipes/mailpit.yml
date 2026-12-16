@@ -1,0 +1,18 @@
+id: mailpit
+name: Mailpit
+description: Przechwytuje wysyłane wiadomości e-mail
+sources:
+  - type: github-releases
+    url: https://api.github.com/repos/axllent/mailpit/releases?per_page=20
+    pattern: '^mailpit-windows-amd64\.zip$'
+detect:
+  file: mailpit.exe
+  args: ["version", "--no-release-check"]
+  pattern: 'v(\d+\.\d+\.\d+) compiled'
+service:
+  scheme: smtp
+  port: 1025
+  webPort: 8025
+  run:
+    file: mailpit.exe
+    args: '--disable-version-check --smtp {{address}}:{{port}} --listen {{address}}:{{web_port}} --database "{{data}}/mailpit.db"'

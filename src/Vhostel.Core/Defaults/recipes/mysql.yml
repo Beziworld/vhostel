@@ -1,0 +1,35 @@
+id: mysql
+name: MySQL
+description: Baza danych Oracle MySQL Community
+supported: ["8.0", "8.4", "9.7", "26"]
+sources:
+  - type: mysql
+    url: https://api.github.com/repos/mysql/mysql-server/git/matching-refs/tags/mysql-
+detect:
+  file: bin/mysqld.exe
+  args: ["--version"]
+  pattern: 'Ver (\d+\.\d+\.\d+) .*MySQL'
+requires:
+  - package: vc14
+service:
+  scheme: mysql
+  port: 3306
+  perLine: true
+  init:
+    creates: mysql
+    file: bin/mysqld.exe
+    args: '--no-defaults --initialize-insecure --console --datadir="{{data}}"'
+  run:
+    file: bin/mysqld.exe
+    args: '--defaults-file="{{config}}" --console'
+  configFile: my.ini
+  config: |
+    [mysqld]
+    basedir="{{dir}}"
+    datadir="{{data}}"
+    bind-address={{address}}
+    port={{port}}
+    mysqlx=OFF
+    innodb_buffer_pool_size=256M
+    max_allowed_packet=64M
+    {{user}}

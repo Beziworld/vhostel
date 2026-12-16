@@ -1,0 +1,34 @@
+id: mariadb
+name: MariaDB
+description: Baza danych zgodna z MySQL
+sources:
+  - type: mariadb
+    url: https://downloads.mariadb.org/rest-api/mariadb/
+detect:
+  file: bin/mariadbd.exe
+  args: ["--version"]
+  pattern: 'Ver (\d+\.\d+\.\d+)-MariaDB'
+requires:
+  - package: vc14
+service:
+  scheme: mysql
+  port: 3306
+  perLine: true
+  init:
+    creates: mysql
+    file: bin/mariadb-install-db.exe
+    args: '--datadir="{{data}}"'
+  run:
+    file: bin/mariadbd.exe
+    args: '--defaults-file="{{config}}" --console'
+  configFile: my.ini
+  config: |
+    [mysqld]
+    basedir="{{dir}}"
+    datadir="{{data}}"
+    bind-address={{address}}
+    port={{port}}
+    character-set-server=utf8mb4
+    innodb_buffer_pool_size=256M
+    max_allowed_packet=64M
+    {{user}}

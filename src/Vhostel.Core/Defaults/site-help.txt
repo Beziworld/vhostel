@@ -1,0 +1,21 @@
+
+# Dostępne pola (usuń znak #, aby użyć):
+# aliases: [www.example.test]
+# php: "8.5"                     # linia (8.5) albo dokładna wersja (8.5.13)
+# docroot: public                # root folder względem path
+# https: false
+# allow: ["D:\\wspolne"]        # dodatkowe katalogi dostępne dla PHP tej strony
+# isolate: false                 # wyłącza separację, PHP strony widzi wtedy cały dysk
+# workers: 8
+# extensions: [xdebug, -gd]      # minus wyłącza rozszerzenie
+# env:
+#   APP_ENV: local
+# ini: |                         # dowolne dyrektywy php.ini
+#   memory_limit = 1G
+# nginx: |                       # dowolne dyrektywy wewnątrz bloku server
+#   add_header X-Debug 1;
+# processes:                     # procesy w tle pilnowane przez Vhostela
+#   worker:
+#     command: php artisan queue:work
+#     copies: 2
+#     restart: always            # always, on-failure, never

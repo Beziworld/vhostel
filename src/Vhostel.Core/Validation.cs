@@ -1,0 +1,125 @@
+using System.Net;
+using System.Text.RegularExpressions;
+
+namespace Vhostel.Core;
+
+/**
+ * <summary>
+ * Guards every value that ends up in generated configuration or in the system hosts file.
+ * Domain names are restricted to host name characters, so they cannot inject directives.
+ * </summary>
+ */
+public static partial class Validation
+{
+    public static string Domain(string domain)
+    {
+        if (domain.Length > 253 || !DomainPattern().IsMatch(domain))
+        {
+            throw new VhostelException($"Nieprawidłowa domena: \"{domain}\". Użyj małych liter, cyfr, kropek i myślników, np. sklep.test.");
+        }
+
+        return domain;
+    }
+
+    public static void Settings(Settings settings)
+    {
+        LoopbackAddress(settings.Address);
+        if (settings.Language != "" && !Codes.Contains(settings.Language))
+        {
+            throw new VhostelException($"Nieznany język {settings.Language}. Dostępne: {string.Join(", ", Codes)}");
+        }
+
+        if (settings.PhpIdleMinutes is < 0 or > 1440)
+        {
+            throw new VhostelException("phpIdleMinutes musi mieścić się w zakresie 0-1440.");
+        }
+
+        Domain("a." + settings.Tld);
+        int[] ports = [settings.HttpPort, settings.HttpsPort, settings.FallbackHttpPort, settings.FallbackHttpsPort, settings.FirstPoolPort];
+        if (ports.Any(port => port is < 1 or > 65535) || settings.Workers is < 1 or > 64)
+        {
+            throw new VhostelException("Porty muszą mieścić się w zakresie 1-65535, a workers w zakresie 1-64.");
+        }
+    }
+
+    /** <summary>Keeps every listener invisible to the network.</summary> */
+    private static void LoopbackAddress(string text)
+    {
+        if (!IPAddress.TryParse(text, out var address) || !IPAddress.IsLoopback(address)
+            || address.ToString() != text || address.GetAddressBytes().Length != 4)
+        {
+            throw new VhostelException("Pole address musi być adresem IPv4 z zakresu 127.0.0.0/8.");
+        }
+    }
+
+    public static string ServiceName(string name) => ServiceNamePattern().IsMatch(name) && name != "web"
+        ? name
+        : throw new VhostelException($"Nieprawidłowa nazwa usługi: \"{name}\". Użyj małych liter, cyfr i myślników.");
+
+    public static void Service(ServiceConfig service)
+    {
+        ServiceName(service.Name);
+        if (service.Address != "")
+        {
+            LoopbackAddress(service.Address);
+        }
+
+        if (service.Component == "" || service.Port is < 0 or > 65535 || service.WebPort is < 0 or > 65535)
+        {
+            throw new VhostelException($"Usługa {service.Name}: wymagane jest pole component, a porty muszą mieścić się w zakresie 1-65535.");
+        }
+    }
+
+    public static void Site(SiteConfig site, string origin)
+    {
+        foreach (var name in site.Names)
+        {
+            Domain(name);
+        }
+
+        if (!Path.IsPathFullyQualified(site.Path))
+        {
+            throw new VhostelException($"{origin}: pole path musi być pełną ścieżką.");
+        }
+
+        if (site.Isolate && site.Allow.Prepend(site.Path).FirstOrDefault(path => !Path.IsPathFullyQualified(path) || path.Contains(';')) is { } entry)
+        {
+            throw new VhostelException($"{origin}: izolacja wymaga pełnych ścieżek bez średnika: {entry}");
+        }
+
+        ConfigPath(site.Path);
+        ConfigPath(site.Docroot);
+        if (site.Workers is < 0 or > 64)
+        {
+            throw new VhostelException($"{origin}: workers musi mieścić się w zakresie 1-64.");
+        }
+
+        foreach (var (name, process) in site.Processes)
+        {
+            if (!ProcessNamePattern().IsMatch(name) || string.IsNullOrWhiteSpace(process.Command) || process.Copies is < 1 or > 32)
+            {
+                throw new VhostelException($"{origin}: proces \"{name}\" wymaga prostej nazwy, pola command i copies w zakresie 1-32.");
+            }
+        }
+    }
+
+    /** <summary>Rejects characters that nginx cannot represent inside a quoted path.</summary> */
+    public static string ConfigPath(string path)
+    {
+        if (path.IndexOfAny(['"', '$', '\r', '\n']) >= 0)
+        {
+            throw new VhostelException($"Ścieżka zawiera znak nieobsługiwany przez nginx ($ lub cudzysłów): {path}");
+        }
+
+        return path.Replace('\\', '/');
+    }
+
+    [GeneratedRegex(@"\A[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\z")]
+    private static partial Regex DomainPattern();
+
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,40}\z")]
+    private static partial Regex ServiceNamePattern();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9_-]+\z")]
+    private static partial Regex ProcessNamePattern();
+}

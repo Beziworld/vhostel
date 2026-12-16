@@ -1,0 +1,32 @@
+# Globalne ustawienia Vhostela. Program nie nadpisuje tego pliku.
+
+# Język: pl, en albo de. Puste pole oznacza język Windows.
+language: ""
+
+# Własny adres pętli zwrotnej, dzięki czemu 127.0.0.1 pozostaje wolny dla innych programów.
+address: 127.77.0.1
+httpPort: 80
+httpsPort: 443
+# Używane, gdy któryś z portów powyżej jest zajęty.
+fallbackHttpPort: 8080
+fallbackHttpsPort: 8443
+
+# Końcówka domen proponowana przy dodawaniu strony.
+tld: test
+
+# Wersje domyślne, np. "8.5". Puste pole oznacza najnowszą zainstalowaną.
+php: ""
+nginx: ""
+
+# Liczba równoległych procesów PHP w puli.
+workers: 4
+
+# PHP startuje przy pierwszym wejściu na stronę, a po tylu minutach bez wejść zwalnia pamięć.
+# Wartość 0 oznacza, że działa cały czas.
+phpIdleMinutes: 10
+
+# Uruchamianie nginx i PHP razem z Vhostelem. Usługi mają własne ustawienie autostart.
+webAutostart: true
+
+# Dodatkowe rozszerzenia PHP dla wszystkich stron. Minus wyłącza, np. "-gd".
+extensions: []

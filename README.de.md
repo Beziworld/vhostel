@@ -1,0 +1,119 @@
+# Vhostel
+
+[English](README.md) · [Polski](README.pl.md)
+
+Lokale PHP-Umgebung für Windows. Jede Website hat ihre eigene PHP-Version, eigene Einstellungen und eine HTTPS-Adresse. WordPress, Joomla, Laravel und jede andere PHP-Anwendung laufen nebeneinander.
+
+- **PHP 5.6 bis 8.6**, viele Versionen gleichzeitig, heruntergeladen von php.net
+- **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin und Adminer**, heruntergeladen von den Herstellern
+- **Standardports bleiben frei**: Das Programm verwendet die eigene Adresse `127.77.0.1`
+- **Geringer Speicherbedarf**: PHP ruht, wenn es keine Zugriffe auf die Websites gibt
+- **Isolierung**: PHP einer Website liest und schreibt Dateien nur in ihrem Verzeichnis
+- Oberfläche auf Deutsch, Englisch und Polnisch
+
+## Installation
+
+Laden Sie das Installationsprogramm unter [Releases](https://github.com/Beziworld/vhostel/releases) herunter. Es fragt nach dem Verzeichnis und lädt fehlende Microsoft-Pakete (Visual C++, WebView2).
+
+PHP-Versionen, Datenbanken und Einstellungen liegen im Unterverzeichnis `environment` des Programmverzeichnisses, das Laufwerk wählen Sie also bei der Installation. Der Programmpfad darf nur ASCII-Zeichen enthalten, weil PHP für Windows aus anderen Pfaden keine Erweiterungen lädt. Projekte dürfen überall liegen.
+
+## Erste Website
+
+1. Laden Sie in der Übersicht nginx und PHP herunter.
+2. Wählen Sie **Website hinzufügen** und das Projektverzeichnis. WordPress, Joomla, Laravel und Symfony werden erkannt.
+3. Tragen Sie die Domain in die `hosts`-Datei ein und vertrauen Sie dem lokalen Zertifikat. Windows fragt jedes Mal nach Erlaubnis.
+
+Ohne Eintrag in `hosts` öffnet sich eine Website unter ihrer eigenen IP-Adresse, die in ihren Einstellungen steht. Eine Anwendung, die ihre Domain in der Konfiguration speichert, etwa WordPress, kann trotzdem auf die Domain umleiten.
+
+### Website-Verzeichnis und Root-Ordner
+
+| Einstellung | Bedeutung | Beispiel für Laravel |
+|---|---|---|
+| Website-Verzeichnis (`path`) | alle Dateien des Projekts | `D:\Projekte\shop` |
+| Root-Ordner (`docroot`) | der im Browser sichtbare Teil | `public` |
+
+Der Root-Ordner muss im Website-Verzeichnis liegen. Bei aktiver Isolierung, dem Standard, hat PHP der Website eigene Prozesse, Sitzungen und temporäre Dateien, und `open_basedir` beschränkt es auf das Website-Verzeichnis. Das Feld `allow` in der Website-Datei ergänzt weitere Verzeichnisse, `isolate: false` schaltet die Beschränkung ab.
+
+Die Isolierung schützt vor Versehen und einfachen Angriffen, ist aber keine Sandbox. Programme, die PHP mit `exec()` startet, haben die Rechte Ihres Windows-Kontos. Befehle, die Sie selbst ausführen, etwa `vhostel composer`, sind nicht beschränkt.
+
+## Konfiguration
+
+Die spätere Ebene gewinnt. Das Programm überschreibt Ihre Dateien nicht.
+
+| Ebene | Datei in `environment` |
+|---|---|
+| Global | `vhostel.yml`, `config/php/php.ini`, `config/nginx/http.conf` |
+| PHP-Linie | `config/php/8.5.ini` |
+| Website | `sites/<Domain>.yml` |
+| Dienst | `services/<Name>.yml` |
+| nginx-Vorlagen | `templates/nginx.conf.tpl`, `templates/site.conf.tpl` |
+
+```yaml
+domain: shop.test
+path: D:\Projekte\shop
+docroot: public
+php: "8.4"
+extensions: [xdebug, -gd]
+env:
+  APP_ENV: local
+ini: |
+  memory_limit = 1G
+nginx: |
+  add_header X-Debug 1;
+processes:
+  worker:
+    command: php artisan queue:work
+    copies: 2
+    restart: always
+```
+
+nginx prüft eine neue Konfiguration, bevor sie verwendet wird. Ist sie fehlerhaft, bleibt die vorherige aktiv.
+
+PHP gibt den Speicher nach 10 Minuten ohne Zugriffe frei und startet beim nächsten Aufruf. Die Zeit ändern Sie in den Einstellungen oder mit `phpIdleMinutes` in `vhostel.yml`; bei `0` läuft PHP dauerhaft.
+
+## Dienste
+
+Jeder Dienst lässt sich einzeln starten, stoppen, neu starten und in den Autostart aufnehmen. Ein installierter Dienst kann weitere Instanzen haben, jede mit eigenem Port und eigenen Daten. Datenbanken sind nur auf diesem Computer erreichbar und haben standardmäßig kein Passwort.
+
+Redis hat keine offizielle Version für Windows. Vhostel verwendet Memurai Developer, das redis.io empfiehlt. Die Lizenz umfasst nur Entwicklung und Tests.
+
+## Terminal
+
+```powershell
+vhostel help
+vhostel install php 8.4
+vhostel import php D:\php84                # vorhandenes Verzeichnis oder ZIP-Datei
+vhostel site add D:\Projekte\shop --docroot public
+vhostel install mariadb
+vhostel db create mariadb shop
+vhostel service add redis --name redis-2
+vhostel composer install                   # mit der PHP-Version des aktuellen Projekts
+```
+
+## Versionen hinzufügen
+
+Neue Versionen der unterstützten Linien erscheinen von selbst. Eine neue PHP-Linie wird in die Liste `supported` in `src/Vhostel.Core/Defaults/recipes/php.yml` eingetragen. Eigene Rezepte gehören nach `environment/recipes`; das Herunterladen daraus erfordert `--trust-source`.
+
+Dateien werden mit SHA-256 geprüft, sofern der Hersteller die Prüfsumme nennt. Ältere PHP-Versionen aus dem Archiv von php.net und nginx haben keine, ihre Echtheit beruht daher auf HTTPS.
+
+## Erstellen
+
+Benötigt werden das .NET 10 SDK und für das Installationsprogramm Inno Setup 6.
+
+```powershell
+dotnet test
+dotnet run --project src/Vhostel.App
+packaging\build-installer.ps1
+```
+
+| Projekt | Aufgabe |
+|---|---|
+| `Vhostel.Core` | Versionen, Konfiguration, nginx, Zertifikate, Prozessüberwachung |
+| `Vhostel.Cli` | `vhostel.exe`: Terminal und Hintergrundprogramm |
+| `Vhostel.App` | Fenster und Symbol neben der Uhr; Oberfläche in `ui/` (Vue 3, ohne Build-Schritt) |
+
+Die Texte im Code sind polnisch. Übersetzungen liegen in `src/Vhostel.Core/Defaults/lang`, fehlende meldet ein Test.
+
+## Lizenz
+
+[MIT](LICENSE). Lizenzen der Komponenten: [THIRD-PARTY.de.md](THIRD-PARTY.de.md).

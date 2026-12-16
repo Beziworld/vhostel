@@ -1,0 +1,51 @@
+Vhostel: local PHP sites, each with its own version and configuration
+
+Versions
+  vhostel available php            versions available from official sources
+  vhostel install php 8.5          download (line 8.5 or exact version 8.5.13)
+  vhostel import php D:\php84      add an existing directory or ZIP file
+  vhostel list                     installed versions
+  vhostel uninstall php 8.4.1      remove a version
+
+Sites
+  vhostel site add <directory> [--domain shop.test] [--php 8.5] [--profile wordpress] [--docroot public]
+  vhostel site php <domain> 7.4    change the PHP version
+  vhostel site path <domain> D:\shop   change the site directory
+  vhostel site docroot <domain> public   root folder visible in the browser ("." is the site directory)
+  vhostel site edit <domain>       open the settings file
+  vhostel site config <domain>     resulting php.ini and nginx configuration
+  vhostel site remove <domain>     remove the site from Vhostel (project files stay)
+  vhostel site list
+
+Services (e.g. mariadb, mysql, postgresql, mongodb, redis, mailpit; "web" means nginx and PHP)
+  vhostel install postgresql 17    download and add a service
+  vhostel service list
+  vhostel service add redis [--name redis-2] [--version 4.1] [--port 6380]   another instance
+  vhostel service start|stop|restart <name>
+  vhostel service autostart <name> on|off
+  vhostel service edit|remove <name>
+
+Databases
+  vhostel db list <service>
+  vhostel db create <service> <name>
+  vhostel db drop <service> <name> --yes
+
+Operation
+  vhostel start | stop | restart | status | reload
+  vhostel run                      work in a terminal window, Ctrl+C ends it
+  vhostel autostart on|off         start after signing in to Windows
+  vhostel language pl|en|de|auto
+
+Windows packages
+  vhostel packages                 state of Visual C++ and WebView2 packages
+  vhostel packages install [id]    download the missing ones from Microsoft
+
+System
+  vhostel hosts                    write domains to the hosts file (administrator permission)
+  vhostel trust | untrust          trust in local HTTPS certificates
+
+Tools with the PHP version of the current project
+  vhostel php <arguments>
+  vhostel composer <arguments>
+
+Data: the environment subdirectory of the program directory, or the directory from --home / VHOSTEL_HOME

@@ -1,0 +1,4 @@
+id: wordpress
+priority: 30
+detect: ["wp-includes/version.php"]
+frontController: true

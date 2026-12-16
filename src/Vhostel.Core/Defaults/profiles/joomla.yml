@@ -1,0 +1,8 @@
+id: joomla
+priority: 40
+detect: ["administrator/index.php", "libraries/src"]
+frontController: true
+nginx: |
+  location /api/ {
+      try_files $uri $uri/ /api/index.php?$args;
+  }

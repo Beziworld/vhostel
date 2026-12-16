@@ -1,0 +1,51 @@
+Vhostel: lokale PHP-Websites, jede mit eigener Version und Konfiguration
+
+Versionen
+  vhostel available php            Versionen aus offiziellen Quellen
+  vhostel install php 8.5          herunterladen (Linie 8.5 oder genaue Version 8.5.13)
+  vhostel import php D:\php84      vorhandenes Verzeichnis oder ZIP-Datei hinzufügen
+  vhostel list                     installierte Versionen
+  vhostel uninstall php 8.4.1      Version entfernen
+
+Websites
+  vhostel site add <Verzeichnis> [--domain shop.test] [--php 8.5] [--profile wordpress] [--docroot public]
+  vhostel site php <Domain> 7.4    PHP-Version ändern
+  vhostel site path <Domain> D:\shop   Website-Verzeichnis ändern
+  vhostel site docroot <Domain> public   im Browser sichtbarer Root-Ordner ("." ist das Website-Verzeichnis)
+  vhostel site edit <Domain>       Einstellungsdatei öffnen
+  vhostel site config <Domain>     resultierende php.ini und nginx-Konfiguration
+  vhostel site remove <Domain>     Website aus Vhostel entfernen (Projektdateien bleiben)
+  vhostel site list
+
+Dienste (z. B. mariadb, mysql, postgresql, mongodb, redis, mailpit; "web" steht für nginx und PHP)
+  vhostel install postgresql 17    Dienst herunterladen und hinzufügen
+  vhostel service list
+  vhostel service add redis [--name redis-2] [--version 4.1] [--port 6380]   weitere Instanz
+  vhostel service start|stop|restart <Name>
+  vhostel service autostart <Name> on|off
+  vhostel service edit|remove <Name>
+
+Datenbanken
+  vhostel db list <Dienst>
+  vhostel db create <Dienst> <Name>
+  vhostel db drop <Dienst> <Name> --yes
+
+Betrieb
+  vhostel start | stop | restart | status | reload
+  vhostel run                      im Terminalfenster arbeiten, Strg+C beendet
+  vhostel autostart on|off         Start nach der Windows-Anmeldung
+  vhostel language pl|en|de|auto
+
+Windows-Pakete
+  vhostel packages                 Status der Pakete Visual C++ und WebView2
+  vhostel packages install [id]    fehlende Pakete von Microsoft herunterladen
+
+System
+  vhostel hosts                    Domains in die hosts-Datei schreiben (Administratorrechte)
+  vhostel trust | untrust          lokalen HTTPS-Zertifikaten vertrauen
+
+Werkzeuge mit der PHP-Version des aktuellen Projekts
+  vhostel php <Argumente>
+  vhostel composer <Argumente>
+
+Daten: Unterverzeichnis environment im Programmverzeichnis oder Verzeichnis aus --home / VHOSTEL_HOME

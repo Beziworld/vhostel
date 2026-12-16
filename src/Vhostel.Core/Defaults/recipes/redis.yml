@@ -1,0 +1,27 @@
+id: redis
+name: Redis (Memurai)
+description: Pamięć podręczna i kolejki, zgodna z Redis
+notice: Redis nie ma oficjalnego wydania dla Windows. Zgodnie z redis.io używany jest Memurai Developer, darmowy do programowania i testów, bez prawa użycia produkcyjnego. Pobranie oznacza zgodę na licencję Janea Systems; program może zbierać dane o użyciu.
+supported: ["4.1"]
+sources:
+  - type: nuget
+    url: https://api.nuget.org/v3-flatcontainer/memuraideveloper/index.json
+    download: https://api.nuget.org/v3-flatcontainer/memuraideveloper/{version}/memuraideveloper.{version}.nupkg
+detect:
+  file: MemuraiDeveloper.nuspec
+  pattern: '<version>(\d+\.\d+\.\d+)</version>'
+requires:
+  - package: vc14
+service:
+  scheme: redis
+  port: 6379
+  run:
+    file: tools/memurai.exe
+    args: '"{{config}}"'
+  configFile: redis.conf
+  config: |
+    bind {{address}}
+    port {{port}}
+    dir "{{data}}"
+    logfile ""
+    {{user}}

@@ -1,0 +1,51 @@
+Vhostel: lokalne strony PHP, każda z własną wersją i konfiguracją
+
+Wersje
+  vhostel available php            wersje dostępne w oficjalnych źródłach
+  vhostel install php 8.5          pobranie (linia 8.5 albo dokładna wersja 8.5.13)
+  vhostel import php D:\php84      dodanie istniejącego katalogu lub pliku ZIP
+  vhostel list                     zainstalowane wersje
+  vhostel uninstall php 8.4.1      usunięcie wersji
+
+Strony
+  vhostel site add <katalog> [--domain sklep.test] [--php 8.5] [--profile wordpress] [--docroot public]
+  vhostel site php <domena> 7.4    zmiana wersji PHP
+  vhostel site path <domena> D:\sklep   zmiana katalogu strony
+  vhostel site docroot <domena> public   root folder widoczny w przeglądarce ("." to katalog strony)
+  vhostel site edit <domena>       otwarcie pliku ustawień
+  vhostel site config <domena>     wynikowy php.ini i konfiguracja nginx
+  vhostel site remove <domena>     usunięcie strony z Vhostela (pliki projektu zostają)
+  vhostel site list
+
+Usługi (np. mariadb, mysql, postgresql, mongodb, redis, mailpit; "web" oznacza nginx i PHP)
+  vhostel install postgresql 17    pobranie i dodanie usługi
+  vhostel service list
+  vhostel service add redis [--name redis-2] [--version 4.1] [--port 6380]   kolejna instancja
+  vhostel service start|stop|restart <nazwa>
+  vhostel service autostart <nazwa> on|off
+  vhostel service edit|remove <nazwa>
+
+Bazy danych
+  vhostel db list <usługa>
+  vhostel db create <usługa> <nazwa>
+  vhostel db drop <usługa> <nazwa> --yes
+
+Praca
+  vhostel start | stop | restart | status | reload
+  vhostel run                      praca w oknie terminala, Ctrl+C kończy
+  vhostel autostart on|off         start po zalogowaniu do Windows
+  vhostel language pl|en|de|auto
+
+Pakiety Windows
+  vhostel packages                 stan pakietów Visual C++ i WebView2
+  vhostel packages install [id]    pobranie brakujących od Microsoft
+
+System
+  vhostel hosts                    wpisanie domen do pliku hosts (zgoda administratora)
+  vhostel trust | untrust          zaufanie lokalnym certyfikatom HTTPS
+
+Narzędzia z wersją PHP bieżącego projektu
+  vhostel php <argumenty>
+  vhostel composer <argumenty>
+
+Dane: podkatalog environment w katalogu programu albo katalog z --home / VHOSTEL_HOME

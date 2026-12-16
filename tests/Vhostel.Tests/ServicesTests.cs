@@ -1,0 +1,202 @@
+using System.Diagnostics;
+using Vhostel.Core;
+
+namespace Vhostel.Tests;
+
+public sealed class ServicesTests : IAsyncLifetime
+{
+    private const string FakeRecipe = """
+        id: fakedb
+        name: Fake
+        detect:
+          file: version.txt
+          pattern: 'v(\d+\.\d+\.\d+)'
+        service:
+          scheme: mysql
+          port: 39210
+          perLine: true
+          run:
+            file: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+            args: '-NoProfile -Command "$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse(''{{address}}''),{{port}});$l.Start();while($true){Start-Sleep -Milliseconds 100}"'
+          configFile: fake.ini
+          config: |
+            port={{port}}
+            {{user}}
+        """;
+
+    private readonly string _root = Path.Combine(AppContext.BaseDirectory, "svc-" + Guid.NewGuid().ToString("N"));
+    private Home _home = null!;
+    private Operations _operations = null!;
+
+    public async Task InitializeAsync()
+    {
+        _home = new Home(_root);
+        _operations = new Operations(_home);
+        Directory.CreateDirectory(Path.Combine(_root, "recipes"));
+        File.WriteAllText(Path.Combine(_root, "recipes", "fakedb.yml"), FakeRecipe);
+        await ImportAsync("1.2.3");
+    }
+
+    public Task DisposeAsync()
+    {
+        Directory.Delete(_root, true);
+        return Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Every_release_line_gets_its_own_service()
+    {
+        await ImportAsync("1.2.9");
+        await ImportAsync("2.0.1");
+
+        Assert.Equal([("fakedb", "1.2"), ("fakedb-2-0", "2.0")], _home.LoadServices().Select(service => (service.Name, service.Version)));
+    }
+
+    [Fact]
+    public async Task Service_is_started_stopped_and_restarted_without_a_web_server()
+    {
+        await using var engine = new Engine(_home, _ => { });
+        await engine.ApplyAsync();
+        var first = await WaitAsync(engine, "running");
+        Assert.Equal(39210, first.Endpoint!.Port);
+
+        await engine.ControlAsync("restart", "fakedb");
+        var second = await WaitAsync(engine, "running");
+        Assert.NotEqual(first.ProcessId, second.ProcessId);
+
+        await engine.ControlAsync("stop", "fakedb");
+        Assert.Equal("stopped", Find(engine).State);
+        await engine.ApplyAsync();
+        Assert.Equal("stopped", Find(engine).State);
+
+        await engine.ControlAsync("start", "fakedb");
+        await WaitAsync(engine, "running");
+        await Assert.ThrowsAsync<VhostelException>(() => engine.ControlAsync("start", "unknown"));
+    }
+
+    [Fact]
+    public async Task Autostart_setting_decides_about_the_first_start_only()
+    {
+        _operations.SetServiceAutostart("fakedb", false);
+        await using var engine = new Engine(_home, _ => { });
+        await engine.ApplyAsync();
+        Assert.Equal("stopped", Find(engine).State);
+
+        await engine.ControlAsync("start", "fakedb");
+        var running = await WaitAsync(engine, "running");
+        _operations.SetServiceAutostart("fakedb", true);
+        await engine.ApplyAsync();
+        Assert.Equal(running.ProcessId, Find(engine).ProcessId);
+    }
+
+    [Fact]
+    public async Task Occupied_port_is_left_alone_and_the_next_one_is_used()
+    {
+        using var other = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Parse("127.77.0.1"), 39210);
+        other.Start();
+        await using var engine = new Engine(_home, _ => { });
+        await engine.ApplyAsync();
+
+        Assert.Equal(39211, (await WaitAsync(engine, "running")).Endpoint!.Port);
+        Assert.Contains("39211", Services.PhpMyAdminConfig(_home, Services.Endpoints(_home)));
+    }
+
+    [Fact]
+    public void Used_version_cannot_be_removed() =>
+        Assert.Throws<VhostelException>(() => _operations.Uninstall(new RuntimeStore(_home).List("fakedb").Single()));
+
+    [Fact]
+    public async Task Console_program_finishes_on_request_instead_of_being_killed()
+    {
+        var log = Path.Combine(_home.Logs, "ping.log");
+        var process = new ManagedProcess(
+            new ProcessSpec("ping", "ping.exe", "-t 127.0.0.1", _root, new Dictionary<string, string>(), RestartPolicy.Always) { Graceful = true }, log);
+        while (process.State != ProcessState.Running)
+        {
+            await Task.Delay(50);
+        }
+
+        await Task.Delay(1500);
+        var watch = Stopwatch.StartNew();
+        await process.DisposeAsync();
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
+        // Only an orderly exit prints the final statistics.
+        Assert.Contains("%", File.ReadAllText(log));
+    }
+
+    [Fact]
+    public void Every_bundled_recipe_renders_its_configuration()
+    {
+        var endpoint = new Endpoint("x", "x", "1", "x", "127.77.0.1", 1234, 5678, "");
+        foreach (var recipe in _home.LoadRecipes().Values.Where(recipe => recipe is { BuiltIn: true, Service: not null }))
+        {
+            var spec = Services.Prepare(_home, recipe.Service!, new ServiceConfig { Name = recipe.Id, Component = recipe.Id }, new Runtime(recipe.Id, "1.0.0", _root, "", _root), endpoint);
+            var config = Path.Combine(_home.Generated, "services", recipe.Id, recipe.Service!.ConfigFile);
+            var text = spec.Arguments + (recipe.Service.ConfigFile == "" ? "" : File.ReadAllText(config));
+
+            Assert.Contains("1234", text);
+            Assert.Contains("127.77.0.1", text);
+            Assert.DoesNotContain("{{", text);
+        }
+    }
+
+    [Fact]
+    public void Official_release_lists_are_parsed()
+    {
+        var mysql = RuntimeStore.MySqlCandidates("""[{"ref":"refs/tags/mysql-8.4.10"},{"ref":"refs/tags/mysql-8.4.9"},{"ref":"refs/tags/mysql-cluster-8.4.10"},{"ref":"refs/tags/mysql-5.1.1"}]""", _home.LoadRecipes()["mysql"]);
+        Assert.Equal(["8.4.10", "8.4.9"], mysql.Select(offer => offer.Version).Distinct());
+        Assert.Contains(mysql, offer => offer.Url.ToString() == "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.10-winx64.zip");
+
+        var postgres = RuntimeStore.PostgreSqlCandidates("""[{"major":"17","latestMinor":"12","supported":true},{"major":"9.6","latestMinor":"24","supported":false}]""");
+        Assert.Equal("17.12", Assert.Single(postgres.Select(offer => offer.Version).Distinct()));
+
+        var mailpit = Assert.Single(RuntimeStore.ParseGitHubReleases("""[{"tag_name":"v1.2.3","prerelease":false,"assets":[{"name":"a.zip","digest":"sha256:ab","browser_download_url":"https://github.com/a.zip"}]},{"tag_name":"v2.0.0","prerelease":true,"assets":[]}]""", "^a"));
+        Assert.Equal(("1.2.3", "ab"), (mailpit.Version, mailpit.Sha256));
+
+        var maria = Assert.Single(RuntimeStore.ParseMariaDbLine("""{"releases":{"11.8.1":{"files":[{"file_name":"mariadb-11.8.1-winx64.zip","file_download_url":"http://downloads.mariadb.org/x.zip","checksum":{"sha256sum":"cd"}},{"file_name":"mariadb-11.8.1-winx64-debugsymbols.zip"}]}}}"""));
+        Assert.Equal("https", maria.Url.Scheme);
+    }
+
+    [Fact]
+    public void Service_must_listen_on_this_computer_only() =>
+        Assert.Throws<VhostelException>(() => _operations.SaveService("fakedb", "component: fakedb\naddress: 0.0.0.0"));
+
+    [Fact]
+    public void Signature_check_accepts_microsoft_files_only()
+    {
+        Assert.False(SystemPackage.IsSignedByMicrosoft(Path.Combine(AppContext.BaseDirectory, "vhostel.exe")));
+        Assert.False(SystemPackage.IsSignedByMicrosoft(Path.Combine(AppContext.BaseDirectory, "YamlDotNet.dll")));
+    }
+
+    [Fact]
+    public void Autostart_command_reflects_the_selected_parts()
+    {
+        Assert.Null(_operations.AutostartCommand(new AutostartMode(false, false)));
+        Assert.EndsWith(" --services --tray", _operations.AutostartCommand(new AutostartMode(true, true)));
+    }
+
+    private static ProcessSnapshot Find(Engine engine) => engine.Snapshot().Processes.Single(process => process.Name == "fakedb");
+
+    private static async Task<ProcessSnapshot> WaitAsync(Engine engine, string state)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            if (Find(engine) is { } process && process.State == state)
+            {
+                return process;
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new TimeoutException($"{Find(engine)}");
+    }
+
+    private async Task ImportAsync(string version)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_root, "source", version)).FullName;
+        File.WriteAllText(Path.Combine(directory, "version.txt"), "v" + version);
+        await _operations.ImportAsync(_home.LoadRecipes()["fakedb"], directory);
+    }
+}

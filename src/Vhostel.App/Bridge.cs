@@ -1,0 +1,365 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Vhostel.Core;
+
+namespace Vhostel.App;
+
+/** <summary>Answers requests of the interface. Every request carries an identifier echoed in the response.</summary> */
+internal sealed class Bridge(Home home, MainWindow window)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly Operations _operations = new(home);
+
+    public static string CommandLineTool => Path.Combine(AppContext.BaseDirectory, "vhostel.exe");
+
+    private sealed record Request(int Id, string Method, JsonElement Args);
+
+    public async Task HandleAsync(string message)
+    {
+        var request = JsonSerializer.Deserialize<Request>(message, Json)!;
+        try
+        {
+            var result = await Task.Run(() => InvokeAsync(request.Method, request.Args));
+            window.Post(JsonSerializer.Serialize(new { id = request.Id, result }, Json));
+        }
+        catch (MissingPackageException exception)
+        {
+            // The interface offers the download and repeats the request afterwards.
+            window.Post(JsonSerializer.Serialize(new { id = request.Id, error = exception.Message, package = exception.Package.Id }, Json));
+        }
+        catch (Exception exception)
+        {
+            // Unexpected failures are shown as well, because the interface has no other way to report them.
+            window.Post(JsonSerializer.Serialize(new { id = request.Id, error = exception.Message }, Json));
+        }
+    }
+
+    private async Task<object?> InvokeAsync(string method, JsonElement args)
+    {
+        string Text(string name) => args.GetProperty(name).GetString() ?? "";
+        string? Optional(string name) => args.TryGetProperty(name, out var value) && value.GetString() is { Length: > 0 } text ? text : null;
+
+        switch (method)
+        {
+            case "state":
+                return await StateAsync();
+            case "start":
+                await Supervisor.StartAsync(home, CommandLineTool);
+                return null;
+            case "stop":
+                await Supervisor.StopAsync(home);
+                return null;
+            case "restart":
+                await Supervisor.StopAsync(home);
+                await Supervisor.StartAsync(home, CommandLineTool);
+                return null;
+            case "reload":
+                return await ReloadAsync();
+            case "control":
+                return await Supervisor.ControlAsync(home, CommandLineTool, Text("action"), Text("name"));
+            case "serviceAutostart":
+                _operations.SetServiceAutostart(Text("name"), args.GetProperty("value").GetBoolean());
+                return null;
+            case "serviceText":
+                return File.ReadAllText(_operations.ExistingService(Text("name")));
+            case "saveService":
+                _operations.SaveService(Text("name"), Text("text"));
+                return await ReloadAsync();
+            case "removeService":
+                _operations.RemoveService(Text("name"));
+                return await ReloadAsync();
+            case "suggestService":
+                var suggestion = Services.Suggest(home, Recipe(Text("component")));
+                return new { suggestion.Name, suggestion.Port };
+            case "addService":
+                var added = _operations.AddService(Recipe(Text("component")), Text("name"), Text("version"), args.GetProperty("port").GetInt32());
+                await ReloadAsync();
+                await Supervisor.ControlAsync(home, CommandLineTool, "start", added.Name);
+                return null;
+
+            case "databases":
+                return await Databases.ListAsync(home, Databases.Running(home, Text("service")));
+            case "createDatabase":
+                await Databases.CreateAsync(home, Databases.Running(home, Text("service")), Text("name"));
+                return null;
+            case "dropDatabase":
+                await Databases.DropAsync(home, Databases.Running(home, Text("service")), Text("name"));
+                return null;
+            case "suggestDatabase":
+                return Databases.Suggest(Text("domain"));
+            case "redisStatus":
+                return await Redis.StatusAsync(Databases.Running(home, Text("service")));
+            case "redisKeys":
+                return await Redis.KeysAsync(Databases.Running(home, Text("service")), Text("database"), Text("pattern"));
+            case "removeRedisKey":
+                await Redis.RemoveKeyAsync(Databases.Running(home, Text("service")), Text("database"), Text("key"));
+                return null;
+
+            case "installPackage":
+                return await InstallPackageAsync(Text("id"));
+
+            case "available":
+                return (await new RuntimeStore(home).AvailableAsync(Recipe(Text("component")))).Select(offer => offer.Version);
+            case "install":
+                return await InstallAsync(Text("component"), Text("version"));
+            case "importFolder":
+                return PickFolder(Tr($"Wskaż katalog zawierający {Recipe(Text("component")).Detect.File}")) is { } folder ? await ImportAsync(Text("component"), folder) : null;
+            case "importZip":
+                return PickZip() is { } zip ? await ImportAsync(Text("component"), zip) : null;
+            case "uninstall":
+                return Uninstall(Text("store"));
+
+            case "pickFolder":
+                return PickFolder(Tr("Wskaż katalog strony"));
+            case "prepareSite":
+                var prepared = _operations.PrepareSite(Text("path"));
+                return new { prepared.Site.Domain, profile = prepared.Profile.Id, prepared.Site.Docroot };
+            case "publicDirectories":
+                return Plan.PublicDirectories(Text("path"));
+            case "pickDocroot":
+                return PickDocroot(Text("path"));
+            case "pickPath":
+                if (PickFolder(Tr("Wskaż katalog strony")) is not { } selected)
+                {
+                    return null;
+                }
+
+                _operations.SetPath(Text("domain"), selected);
+                return await ReloadAsync();
+            case "setDocroot":
+                _operations.SetDocroot(Text("domain"), Text("docroot"));
+                return await ReloadAsync();
+            case "addSite":
+                _operations.AddSite(Text("path"), Text("domain"), Optional("php"), Optional("profile"), Text("docroot"));
+                return await ReloadAsync();
+            case "setPhp":
+                _operations.SetPhp(Text("domain"), Text("version"));
+                return await ReloadAsync();
+            case "setFlag":
+                _operations.SetFlag(Text("domain"), Text("key"), args.GetProperty("value").GetBoolean());
+                return await ReloadAsync();
+            case "removeSite":
+                _operations.RemoveSite(Text("domain"));
+                return await ReloadAsync();
+            case "siteText":
+                return File.ReadAllText(_operations.ExistingSite(Text("domain")));
+            case "saveSite":
+                _operations.SaveSite(Text("domain"), Text("text"));
+                return await ReloadAsync();
+            case "effective":
+                return _operations.EffectiveConfig(Text("domain"));
+
+            case "settingsText":
+                return File.ReadAllText(home.SettingsFile);
+            case "saveSettings":
+                _operations.SaveSettings(Text("text"));
+                return await ReloadAsync();
+            case "hosts":
+                _operations.UpdateHosts(CommandLineTool);
+                return null;
+            case "trust":
+                new Certificates(home).Trust();
+                return null;
+            case "autostart":
+                _operations.SetAutostart(new AutostartMode(args.GetProperty("services").GetBoolean(), args.GetProperty("tray").GetBoolean()));
+                return null;
+
+            case "openSite":
+                MainWindow.OpenExternal(Text("url") is var url && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+                    ? url
+                    : throw new VhostelException("Nieprawidłowy adres strony."));
+                return null;
+            case "openFolder":
+                OpenFolder(Text("domain") is { Length: > 0 } domain ? Site(domain).Path : home.Root);
+                return null;
+            case "terminal":
+                OpenTerminal(Site(Text("domain")));
+                return null;
+
+            case "texts":
+                return new { language = Language.Current, texts = Texts };
+            case "setIdle":
+                _operations.SetIdle(int.Parse(Text("minutes")));
+                return await ReloadAsync();
+            case "setLanguage":
+                _operations.SetLanguage(Text("code"));
+                window.ApplyLanguage();
+                return await ReloadAsync();
+            case "about":
+                return new
+                {
+                    version = typeof(Home).Assembly.GetName().Version!.ToString(3),
+                    changelog = Localized("CHANGELOG"),
+                    components = Localized("THIRD-PARTY"),
+                    license = Document("LICENSE"),
+                };
+            case "logs":
+                return Logs().Select(file => new { file.Name, size = file.Length });
+            case "logTail":
+                return Tail(Logs().FirstOrDefault(file => file.Name == Text("name")) ?? throw new VhostelException("Nie ma takiego dziennika."));
+            default:
+                throw new VhostelException($"Nieznana operacja {method}.");
+        }
+    }
+
+    private static string Localized(string name) => Document(Language.Current == "en" ? $"{name}.md" : $"{name}.{Language.Current}.md");
+
+    private static string Document(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, name)).ReplaceLineEndings("\n");
+
+    private async Task<object> StateAsync()
+    {
+        var response = await ControlPipe.SendAsync(home, "snapshot");
+        var snapshot = response is null ? null : JsonSerializer.Deserialize<Snapshot>(response);
+        var runtimes = new RuntimeStore(home).List()
+            .Select(r => new { component = r.Id, r.Version, r.Directory, linked = r.IsLinked, store = r.StoreDirectory });
+        var common = new
+        {
+            home = home.Root, running = snapshot is not null, snapshot, runtimes, autostart = Operations.Autostart, profiles = home.LoadProfiles().Keys,
+            packages = SystemPackage.All.Select(package => new { package.Id, package.Name, purpose = Tr(package.Purpose), installed = package.IsInstalled() }),
+            components = Components(),
+        };
+        try
+        {
+            var settings = home.LoadSettings();
+            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Aliases, docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
+            return new
+            {
+                common, sites, services = ServiceList(), webAutostart = settings.WebAutostart, missingHosts = _operations.MissingHosts(), staleHosts = _operations.StaleHosts(), trusted = new Certificates(home).IsTrusted(),
+                defaultPhp = settings.Php, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
+            };
+        }
+        catch (VhostelException exception)
+        {
+            // A broken file must not hide the rest of the interface, which is needed to repair it.
+            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, defaultPhp = "", phpIdleMinutes = 0, address = "", error = exception.Message };
+        }
+    }
+
+    /** <summary>Returns a warning when the configuration was applied only partially.</summary> */
+    private async Task<object?> ReloadAsync()
+    {
+        var response = await ControlPipe.RequestAsync(home, "reload");
+        return response is not null && response.StartsWith(ControlPipe.Warning, StringComparison.Ordinal) ? new { warning = response[ControlPipe.Warning.Length..] } : null;
+    }
+
+    private async Task<object> InstallAsync(string component, string version)
+    {
+        var runtime = await _operations.InstallAsync(Recipe(component), version, _ => { }, percent => Report(component + version, percent));
+        await ReloadAsync();
+        return new { runtime.Version };
+    }
+
+    private async Task<object> ImportAsync(string component, string path)
+    {
+        var runtime = await _operations.ImportAsync(Recipe(component), path);
+        await ReloadAsync();
+        return new { runtime.Version };
+    }
+
+    private async Task<object?> InstallPackageAsync(string id)
+    {
+        await SystemPackage.Get(id).InstallAsync(home, percent => Report(id, percent));
+        return null;
+    }
+
+    private void Report(string key, int percent) =>
+        window.Post(JsonSerializer.Serialize(new { @event = "progress", key, percent }, Json));
+
+    private object? Uninstall(string store)
+    {
+        _operations.Uninstall(new RuntimeStore(home).List().FirstOrDefault(item => item.StoreDirectory == store)
+            ?? throw new VhostelException("Ta wersja nie jest już zainstalowana."));
+        return null;
+    }
+
+    /** <summary>Describes everything that can be downloaded apart from PHP and nginx.</summary> */
+    private IEnumerable<object> Components() => home.LoadRecipes().Values
+        .Where(recipe => recipe.BuiltIn && recipe.Id is not ("php" or "nginx"))
+        .Select(recipe => new { recipe.Id, recipe.Name, Description = Tr(recipe.Description), Notice = Tr(recipe.Notice), recipe.LineParts, perLine = recipe.Service?.PerLine ?? false, service = recipe.Service is not null });
+
+    private IEnumerable<object> ServiceList()
+    {
+        var recipes = home.LoadRecipes();
+        return home.LoadServices().Select(service => new
+        {
+            service.Name, service.Component, service.Version, service.Autostart,
+            title = recipes.GetValueOrDefault(service.Component)?.Name ?? service.Component,
+        }).ToList();
+    }
+
+    private Recipe Recipe(string id)
+    {
+        var recipe = home.LoadRecipes().GetValueOrDefault(id) ?? throw new VhostelException($"Nieznany składnik {id}.");
+        return recipe.BuiltIn
+            ? recipe
+            : throw new VhostelException($"Przepis {id} nie jest wbudowany. Zainstaluj go w terminalu: vhostel install {id} <wersja> --trust-source");
+    }
+
+    private SiteConfig Site(string domain) =>
+        home.LoadSites().FirstOrDefault(site => site.Domain == domain) ?? throw new VhostelException($"Nie ma strony {domain}.");
+
+    private static void OpenFolder(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            throw new VhostelException($"Katalog nie istnieje: {path}");
+        }
+
+        MainWindow.OpenExternal(path);
+    }
+
+    private void OpenTerminal(SiteConfig site)
+    {
+        // Commands typed by the user need tools and caches from outside of the project.
+        site.Isolate = false;
+        var pool = Plan.BuildPool(home, home.LoadSettings(), new RuntimeStore(home), site);
+        pool.WriteIni(home);
+        var start = new ProcessStartInfo("powershell.exe", "-NoLogo") { UseShellExecute = false, WorkingDirectory = site.Path };
+        foreach (var (key, value) in pool.ProcessEnvironment(home))
+        {
+            start.Environment[key] = value;
+        }
+
+        Process.Start(start)?.Dispose();
+    }
+
+    private FileInfo[] Logs() =>
+        [.. new DirectoryInfo(home.Logs).GetFiles("*.log").Where(file => file.Length > 0).OrderByDescending(file => file.LastWriteTimeUtc)];
+
+    private static string Tail(FileInfo file)
+    {
+        const int limit = 64 * 1024;
+        using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        stream.Seek(-Math.Min(limit, stream.Length), SeekOrigin.End);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    private string? PickFolder(string description) => window.Invoke(() =>
+    {
+        using var dialog = new FolderBrowserDialog { Description = description, UseDescriptionForTitle = true };
+        return dialog.ShowDialog(window) == DialogResult.OK ? dialog.SelectedPath : null;
+    });
+
+    /** <summary>Returns a directory relative to the project, because settings stay valid after the project is moved.</summary> */
+    private string? PickDocroot(string path) => window.Invoke(() =>
+    {
+        using var dialog = new FolderBrowserDialog { Description = Tr("Wskaż root folder strony"), UseDescriptionForTitle = true, InitialDirectory = path };
+        if (dialog.ShowDialog(window) != DialogResult.OK)
+        {
+            return null;
+        }
+
+        var relative = Path.GetRelativePath(path, dialog.SelectedPath).Replace('\\', '/');
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+            ? throw new VhostelException("Root folder musi leżeć wewnątrz katalogu strony.")
+            : relative;
+    });
+
+    private string? PickZip() => window.Invoke(() =>
+    {
+        using var dialog = new OpenFileDialog { Title = Tr("Wskaż plik ZIP"), Filter = Tr("Archiwum ZIP") + "|*.zip" };
+        return dialog.ShowDialog(window) == DialogResult.OK ? dialog.FileName : null;
+    });
+}
