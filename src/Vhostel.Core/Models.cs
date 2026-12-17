@@ -31,6 +31,12 @@ public sealed class Settings
     public int HttpsPort { get; set; } = 443;
     public int FallbackHttpPort { get; set; } = 8080;
     public int FallbackHttpsPort { get; set; } = 8443;
+
+    /** <summary>Additional address of the panel, http://address:port; 0 leaves only its domain.</summary> */
+    public int PhpMyAdminPort { get; set; }
+
+    /** <summary>The same for Adminer.</summary> */
+    public int AdminerPort { get; set; }
     public int FirstPoolPort { get; set; } = 19000;
     public string Tld { get; set; } = "test";
 
@@ -38,6 +44,9 @@ public sealed class Settings
     public string Language { get; set; } = "";
     public string Php { get; set; } = "";
     public string Nginx { get; set; } = "";
+
+    /** <summary>Python of sites that do not choose their own; empty means the one from Windows.</summary> */
+    public string Python { get; set; } = "";
 
     /** <summary>Node.js of sites that do not choose their own; empty means the one from Windows.</summary> */
     public string Node { get; set; } = "";
@@ -134,6 +143,9 @@ public sealed class SiteConfig
 
     /** <summary>Node.js line or version for the terminal and the background processes, or "system" for the one from Windows; empty follows the project and the default.</summary> */
     public string Node { get; set; } = "";
+
+    /** <summary>Python version in the same form as <see cref="Node"/>; a virtual environment of the project takes precedence.</summary> */
+    public string Python { get; set; } = "";
 
     public int Workers { get; set; }
     public List<string> Extensions { get; set; } = [];

@@ -49,6 +49,8 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .nav .count { margin-left: auto; font: 600 11.5px var(--mono); opacity: .75; }
 .nav .pill { position: absolute; left: 0; right: 0; height: 42px; border-radius: 12px; background: var(--grad); box-shadow: 0 8px 22px rgba(39, 206, 207, .24); transition: transform .42s var(--ease); }
 .side-foot { margin-top: auto; display: grid; gap: 10px; }
+.row.ports { align-items: flex-end; } .ports .field { width: 130px; }
+.side-version { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 0 4px 0 8px; color: var(--muted); font-size: 12.5px; }
 
 .seg { display: flex; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface2); }
 .seg button { flex: 1; padding: 5px 12px; border-radius: 999px; color: var(--muted); font-weight: 600; font-size: 12.5px; transition: .22s; white-space: nowrap; }

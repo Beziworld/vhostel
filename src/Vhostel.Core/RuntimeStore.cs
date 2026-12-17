@@ -79,6 +79,7 @@ public sealed class RuntimeStore(Home home)
                 "html-index" => ParseHtmlIndex(text, source),
                 "github-releases" => ParseGitHubReleases(text, source.Pattern),
                 "nuget" => ParseNuGetVersions(text, source.Download),
+                "python" => await PythonAsync(text, index),
                 "mariadb" => await MariaDbAsync(text, index),
                 "mysql" => await KeepPublishedAsync(MySqlCandidates(text, recipe)),
                 "postgresql" => await KeepPublishedAsync(PostgreSqlCandidates(text)),
@@ -167,6 +168,37 @@ public sealed class RuntimeStore(Home home)
         return [.. document.RootElement.GetProperty("versions").EnumerateArray().Select(item => item.GetString()!)
             .Where(version => Version.TryParse(version, out _))
             .Select(version => new Offer(version, RequireHttps(download.Replace("{version}", version)), null))];
+    }
+
+    /** <summary>Follows the list of current releases to the lists of older ones.</summary> */
+    private static async Task<List<Offer>> PythonAsync(string json, Uri index)
+    {
+        const int limit = 5;
+        var offers = new List<Offer>();
+        for (var page = 1; ; page++)
+        {
+            var (found, next) = ParsePython(json, index);
+            offers.AddRange(found);
+            if (next is null || page == limit)
+            {
+                return offers;
+            }
+
+            (json, index) = (await GetTextAsync(next), next);
+        }
+    }
+
+    /** <summary>Reads stable 64-bit releases with the standard library and the address of the next list.</summary> */
+    public static (List<Offer> Offers, Uri? Next) ParsePython(string json, Uri index)
+    {
+        using var document = JsonDocument.Parse(json);
+        List<Offer> offers = [.. document.RootElement.GetProperty("versions").EnumerateArray()
+            .Where(item => Regex.IsMatch(item.GetProperty("id").GetString()!, @"\Apythoncore-3\.\d+-64\z") && Regex.IsMatch(item.GetProperty("sort-version").GetString()!, @"\A\d+\.\d+\.\d+\z"))
+            .Select(item => new Offer(
+                item.GetProperty("sort-version").GetString()!,
+                RequireHttps(new Uri(index, item.GetProperty("url").GetString()!).ToString()),
+                item.TryGetProperty("hash", out var hash) && hash.TryGetProperty("sha256", out var digest) ? digest.GetString() : null))];
+        return (offers, document.RootElement.TryGetProperty("next", out var next) && next.GetString() is { Length: > 0 } address ? RequireHttps(new Uri(index, address).ToString()) : null);
     }
 
     /** <summary>Combines the list of stable release lines with the files of each line.</summary> */
@@ -434,6 +466,12 @@ public sealed class RuntimeStore(Home home)
                 && Directory.GetFileSystemEntries(content) is [var single] && Directory.Exists(single))
             {
                 content = single;
+            }
+
+            // NuGet packages keep programs in this directory.
+            if (!File.Exists(Path.Combine(content, recipe.Detect.File)) && File.Exists(Path.Combine(content, "tools", recipe.Detect.File)))
+            {
+                content = Path.Combine(content, "tools");
             }
 
             var version = Detect(recipe, content);

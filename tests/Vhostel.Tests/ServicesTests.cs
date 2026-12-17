@@ -212,6 +212,8 @@ public sealed class ServicesTests : IAsyncLifetime
     [Fact]
     public void Ending_of_domains_is_limited_to_local_ones()
     {
+        // A rule for the standard address may already exist in Windows of the developer.
+        _operations.SaveSettings(Home.SetScalar(File.ReadAllText(_home.SettingsFile), "address", "127.77.9.9"));
         _operations.SetTld("local", "");
         Assert.Equal("local", _home.LoadSettings().Tld);
         Assert.Throws<VhostelException>(() => _operations.SetTld("com", ""));

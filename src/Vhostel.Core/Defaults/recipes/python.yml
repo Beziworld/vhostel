@@ -1,0 +1,12 @@
+id: python
+name: Python
+description: Django, Flask, FastAPI i skrypty
+supported: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+sources:
+  # List used by the official Python install manager, with SHA-256 checksums.
+  - type: python
+    url: https://www.python.org/ftp/python/index-windows.json
+detect:
+  file: python.exe
+  args: ["--version"]
+  pattern: 'Python (\d+\.\d+\.\d+)'

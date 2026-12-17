@@ -11,6 +11,10 @@ httpsPort: 443
 fallbackHttpPort: 8080
 fallbackHttpsPort: 8443
 
+# Osobne porty paneli baz, np. 8081 daje http://127.77.0.1:8081. Zero oznacza, że działają tylko pod swoją domeną.
+phpMyAdminPort: 0
+adminerPort: 0
+
 # Końcówka domen proponowana przy dodawaniu strony.
 tld: test
 
@@ -20,6 +24,9 @@ nginx: ""
 
 # Node.js stron, które nie mają własnej wersji ani pliku .nvmrc. Puste pole oznacza wersję z Windows.
 node: ""
+
+# Python stron, które nie mają własnej wersji ani pliku .python-version. Puste pole oznacza wersję z Windows.
+python: ""
 
 # Liczba równoległych procesów PHP w puli.
 workers: 4

@@ -293,7 +293,12 @@ public sealed class McpServer(Home home, string commandLineTool)
         }),
         new("set_node", Manage, "Selects an installed Node.js version for the terminal and the background processes of a site.", [Domain, new("version", "Line such as 24, an exact version, auto for .nvmrc or the default version, or system for the one from Windows")], async a =>
         {
-            _operations.SetNode(Text(a, "domain"), Text(a, "version") is "auto" ? "" : Text(a, "version"));
+            _operations.SetTool(Text(a, "domain"), NodeVersions.Id, Text(a, "version") is "auto" ? "" : Text(a, "version"));
+            return await ReloadAsync();
+        }),
+        new("set_python", Manage, "Selects an installed Python version for the terminal and the background processes of a site.", [Domain, new("version", "Line such as 3.14, an exact version, auto for .python-version or the default version, or system for the one from Windows")], async a =>
+        {
+            _operations.SetTool(Text(a, "domain"), PythonVersions.Id, Text(a, "version") is "auto" ? "" : Text(a, "version"));
             return await ReloadAsync();
         }),
         new("set_php_ini", Manage, "Replaces the own php.ini of a site, which overrides global settings. An empty text removes it.", [Domain, new("text", "php.ini directives, one per line", false)], async a =>

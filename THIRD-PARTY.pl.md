@@ -29,6 +29,7 @@ Tych programów nie ma w Vhostelu. Pochodzą bezpośrednio od producentów i maj
 | phpMyAdmin | GPL-2.0 | https://www.phpmyadmin.net |
 | Adminer | Apache-2.0 lub GPL-2.0 | https://www.adminer.org |
 | Node.js | MIT | https://nodejs.org |
+| Python | PSF-2.0 | https://www.python.org |
 | Composer | MIT | https://getcomposer.org |
 | Xdebug | Xdebug License | https://xdebug.org |
 | ngrok | komercyjna, dostępny plan bezpłatny | https://ngrok.com |

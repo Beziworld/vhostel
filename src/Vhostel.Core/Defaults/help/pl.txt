@@ -17,6 +17,7 @@ Strony
   vhostel site server <domena> nginx|apache|nginx+apache   apache obsługuje pliki .htaccess
   vhostel site autostart <domena> on|off   czy usługi i procesy strony startują z Vhostelem
   vhostel site node <domena> 24    wersja Node.js strony ("-" to wersja z Windows, "auto" to .nvmrc albo domyślna)
+  vhostel site python <domena> 3.14   wersja Pythona strony (środowisko .venv projektu ma pierwszeństwo)
   vhostel site xdebug <domena> on|off   debugowanie na porcie 9003
   vhostel site edit <domena>       otwarcie pliku ustawień
   vhostel site config <domena>     wynikowy php.ini i konfiguracja nginx
@@ -75,6 +76,9 @@ Pakiety Windows
 System
   vhostel hosts                    wpisanie domen do pliku hosts (zgoda administratora)
   vhostel doctor                   sprawdzenie portów, wersji, domen i certyfikatu
+  vhostel ports <http> <https>     porty wszystkich stron, np. 8080 8443
+  vhostel ports phpmyadmin|adminer <port>
+                                   osobny port panelu, 0 go wyłącza
   vhostel dns on|off               lokalny DNS zamiast pliku hosts (jedna zgoda administratora)
   vhostel defender on|off          wyłączenie katalogów Vhostela i stron ze skanowania
   vhostel trust | untrust          zaufanie lokalnym certyfikatom HTTPS
@@ -83,6 +87,8 @@ Narzędzia z wersjami bieżącego projektu
   vhostel php <argumenty>
   vhostel composer <argumenty>
   vhostel node|npm|npx <argumenty>
+  vhostel python|pip <argumenty>
+  vhostel python default 3.14
   vhostel node default 24           domyślna wersja Node.js
 
 Dane: podkatalog environment w katalogu programu albo katalog z --home / VHOSTEL_HOME

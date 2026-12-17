@@ -120,7 +120,7 @@ internal sealed class Bridge(Home home, MainWindow window)
                 return await InstallAppAsync(new AppRequest(Text("app"), Text("path"), Text("domain")) { Package = Text("package"), Php = Text("php"), DatabaseServer = Text("database") });
 
             case "updates":
-                return await new Updates(home, CommandLineTool).CheckAsync(args.GetProperty("force").GetBoolean());
+                return await new Updates(home, CommandLineTool).CheckAsync(args.GetProperty("force").GetBoolean(), args.GetProperty("program").GetBoolean());
             case "applyUpdate":
                 return await ApplyUpdateAsync(Text("component"), Text("installed"));
             case "updateProgram":
@@ -167,14 +167,17 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "npmInstall":
                 await Task.Run(() => AppServer.InstallPackagesAsync(home, Site(Text("domain")), text => Log("npm", text)));
                 return await Supervisor.ControlAsync(home, CommandLineTool, "restart", $"{Text("domain")}/{AppServer.ProcessName}");
-            case "setNode":
-                _operations.SetNode(Text("domain"), Text("version"));
+            case "setTool":
+                _operations.SetTool(Text("domain"), Text("tool"), Text("version"));
                 return await ReloadAsync();
-            case "setDefaultNode":
-                _operations.SetDefaultNode(Text("version"));
+            case "setDefaultTool":
+                _operations.SetDefaultTool(Text("tool"), Text("version"));
                 return await ReloadAsync();
-            case "nodeLines":
-                return await NodeVersions.AvailableAsync();
+            case "toolLines":
+                return Text("tool") == PythonVersions.Id ? PythonVersions.Lines(await new RuntimeStore(home).AvailableAsync(Recipe(PythonVersions.Id))) : await NodeVersions.AvailableAsync();
+            case "pipInstall":
+                await Task.Run(() => PythonVersions.InstallPackagesAsync(home, Site(Text("domain")), text => Log("npm", text)));
+                return await Supervisor.ControlAsync(home, CommandLineTool, "restart", $"{Text("domain")}/{AppServer.ProcessName}");
             case "siteData":
                 return new { detected = AppSettings.Database(Site(Text("domain")).Path), suggestion = Databases.Suggest(Text("domain")) };
             case "linkDatabase":
@@ -299,6 +302,9 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "setDefaultPhp":
                 _operations.SetDefaultPhp(Text("version"));
                 return await ReloadAsync();
+            case "setPorts":
+                _operations.SetPorts(args.GetProperty("http").GetInt32(), args.GetProperty("https").GetInt32(), args.GetProperty("phpmyadmin").GetInt32(), args.GetProperty("adminer").GetInt32());
+                return await ReloadAsync();
             case "setTld":
                 await Task.Run(() => _operations.SetTld(Text("tld"), CommandLineTool));
                 return await ReloadAsync();
@@ -340,22 +346,24 @@ internal sealed class Bridge(Home home, MainWindow window)
         {
             home = home.Root, running = snapshot is not null, snapshot, runtimes, autostart = Operations.Autostart, profiles = home.LoadProfiles().Keys,
             packages = SystemPackage.All.Select(package => new { package.Id, package.Name, purpose = Tr(package.Purpose), installed = package.IsInstalled() }),
-            components = Components(), composer = Composer.Installed(home).Select(tool => tool.Version),
+            version = Updates.Current, components = Components(), composer = Composer.Installed(home).Select(tool => tool.Version),
         };
         try
         {
             var settings = home.LoadSettings();
-            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, site.Command, site.Port, packages = site.UsesCommand && AppServer.NeedsPackages(site.Path), npm = File.Exists(Path.Combine(site.Path, "package.json")), nodeChoice = NodeChoice(settings, site), composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
+            var profiles = home.LoadProfiles();
+            string Docroot(SiteConfig site) => site.Docroot != "" ? site.Docroot : profiles.GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : ".";
+            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, site.Command, site.Port, packages = site.UsesCommand && (AppServer.NeedsPackages(site.Path) || (site.Profile == "python" && File.Exists(Path.Combine(site.Path, "requirements.txt")) && PythonVersions.Environment(site.Path) is null)), npm = File.Exists(Path.Combine(site.Path, "package.json")), site.Python, tools = new { node = ToolChoice(settings, site, NodeVersions.Id), python = ToolChoice(settings, site, PythonVersions.Id) }, composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = Docroot(site), withoutIndex = WithoutIndex(site, Docroot(site)) });
             return new
             {
                 common, sites, services = ServiceList(), webAutostart = settings.WebAutostart, missingHosts = _operations.MissingHosts(), staleHosts = _operations.StaleHosts(), trusted = new Certificates(home).IsTrusted(),
-                dns = LocalDns.IsRegistered(settings.Address, settings.Tld), settings.Tld, tlds = Validation.LocalTlds, settings.UpdateCheck, defaultPhp = settings.Php, defaultNode = settings.Node, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
+                dns = LocalDns.IsRegistered(settings.Address, settings.Tld), settings.Tld, tlds = Validation.LocalTlds, settings.UpdateCheck, defaultPhp = settings.Php, defaults = new { node = settings.Node, python = settings.Python }, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, ports = new { http = settings.HttpPort, https = settings.HttpsPort, phpmyadmin = settings.PhpMyAdminPort, adminer = settings.AdminerPort }, error = (string?)null,
             };
         }
         catch (VhostelException exception)
         {
             // A broken file must not hide the rest of the interface, which is needed to repair it.
-            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, dns = false, tld = "test", tlds = Validation.LocalTlds, updateCheck = false, defaultPhp = "", defaultNode = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
+            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, dns = false, tld = "test", tlds = Validation.LocalTlds, updateCheck = false, defaultPhp = "", defaults = new { node = "", python = "" }, mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", ports = new { http = 80, https = 443, phpmyadmin = 0, adminer = 0 }, error = exception.Message };
         }
     }
 
@@ -478,16 +486,37 @@ internal sealed class Bridge(Home home, MainWindow window)
     }
 
     /** <summary>A version removed outside of the program must not hide the site, therefore it is shown without a number.</summary> */
-    private object NodeChoice(Settings settings, SiteConfig site)
+    private object ToolChoice(Settings settings, SiteConfig site, string id)
     {
+        var environment = id == PythonVersions.Id ? PythonVersions.EnvironmentVersion(site.Path) : "";
         try
         {
-            var choice = NodeVersions.Choose(settings, new RuntimeStore(home), site);
-            return new { choice.Source, version = choice.Runtime?.Version ?? "", choice.File, choice.Missing };
+            var store = new RuntimeStore(home);
+            var choice = id == PythonVersions.Id ? PythonVersions.Choose(settings, store, site) : NodeVersions.Choose(settings, store, site);
+            return new { choice.Source, version = choice.Runtime?.Version ?? "", choice.File, choice.Missing, environment };
         }
         catch (VhostelException)
         {
-            return new { source = "site", version = "", file = "", missing = site.Node };
+            return new { source = "site", version = "", file = "", missing = id == PythonVersions.Id ? site.Python : site.Node, environment };
+        }
+    }
+
+    /** <summary>Pages found where a start page is missing, because a typo in its name is the usual reason; null when the site has one.</summary> */
+    private static string[]? WithoutIndex(SiteConfig site, string docroot)
+    {
+        var root = Path.Combine(site.Path, docroot);
+        if (site.UsesCommand || !Directory.Exists(root) || new[] { "index.php", "index.html", "index.htm", ".htaccess" }.Any(name => File.Exists(Path.Combine(root, name))))
+        {
+            return null;
+        }
+
+        try
+        {
+            return [.. Directory.EnumerateFiles(root).Select(file => Path.GetFileName(file)).Where(name => Path.GetExtension(name).ToLowerInvariant() is ".html" or ".htm" or ".php").Take(3)];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

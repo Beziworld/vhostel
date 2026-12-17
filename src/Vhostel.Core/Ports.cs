@@ -37,7 +37,7 @@ public static partial class Ports
         throw new VhostelException($"Brak wolnego portu od {first}.");
     }
 
-    /** <summary>Selects the preferred port, then the fallback, and explains what occupies them.</summary> */
+    /** <summary>Selects the preferred port, or the first free one from the fallback up, and explains what occupies it.</summary> */
     public static int Choose(string address, int preferred, int fallback, Action<string> log)
     {
         if (IsFree(address, preferred))
@@ -45,13 +45,9 @@ public static partial class Ports
             return preferred;
         }
 
-        if (IsFree(address, fallback))
-        {
-            log(Tr($"Port {preferred} zajmuje {Owner(preferred)}. Używam portu {fallback}."));
-            return fallback;
-        }
-
-        throw new VhostelException($"Port {preferred} zajmuje {Owner(preferred)}, a port {fallback} zajmuje {Owner(fallback)}. Zmień porty w vhostel.yml.");
+        var port = Allocate(address, fallback, new HashSet<int>());
+        log(Tr($"Port {preferred} zajmuje {Owner(preferred)}. Używam portu {port}."));
+        return port;
     }
 
     /** <summary>Tells whether a server accepts connections on the address, also when it listens on all of them.</summary> */

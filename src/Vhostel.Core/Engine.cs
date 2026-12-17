@@ -325,13 +325,18 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     {
         var state = _state;
         var sites = state is { Plan: { } plan, Front: { } front }
-            ? plan.Sites.Select(site => new SiteSnapshot(site.Site.Domain, Url(site.Site, front), $"http://{site.DirectAddress}" + (front.Http == 80 ? "" : $":{front.Http}"), site.Site.UsesCommand ? "" : site.Pool.Php.Version, site.Profile.Id)).ToList()
+            ? plan.Sites.Select(site => new SiteSnapshot(site.Site.Domain, Url(site.Site, front), DirectUrl(site, front, plan.Settings.Address), site.Site.UsesCommand ? "" : site.Pool.Php.Version, site.Profile.Id)).ToList()
             : [];
         var processes = state.Active.Select(item => new ProcessSnapshot(
             item.Process.Name, item.Kind, item.Process.State.ToString().ToLowerInvariant(), item.Process.ProcessId, item.Process.Restarts, item.Process.Error, item.Endpoint));
         return new Snapshot(state.Front is not null, sites, [.. processes, .. state.Idle], state.Problems,
             state.Active.Any(item => item is { Kind: TunnelKind, Process.IsAlive: true }) ? state.Share : null);
     }
+
+    /** <summary>Address that needs neither the hosts file nor a certificate.</summary> */
+    private static string DirectUrl(SitePlan site, FrontPorts ports, string address) =>
+        ports.Panels.TryGetValue(site.Site.Domain, out var own) ? $"http://{address}:{own}"
+        : $"http://{site.DirectAddress}" + (ports.Http == 80 ? "" : $":{ports.Http}");
 
     public static string Url(SiteConfig site, FrontPorts ports)
     {
@@ -683,6 +688,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             }
 
             front = front with { Apache = apache?.Ports ?? (FirstApachePort, FirstApachePort + 1) };
+            front = front with { Panels = PanelPorts(plan, front, restartNginx ? null : _front) };
             PublishNginxConfig(plan, front, ports);
         }
         catch
@@ -774,6 +780,32 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             Path.Combine(home.Logs, "nginx.log"));
         (_nginx, _nginxDirectory) = (nginx, plan.Nginx.Directory);
         await Ports.WaitUntilOpenAsync(plan.Settings.Address, front.Http, StartTimeout, () => nginx.IsAlive, "nginx");
+    }
+
+    /** <summary>An occupied port must not stop nginx, therefore the panel keeps only its domain then.</summary> */
+    private Dictionary<string, int> PanelPorts(Plan plan, FrontPorts front, FrontPorts? current)
+    {
+        var settings = plan.Settings;
+        var result = new Dictionary<string, int>();
+        foreach (var (id, port) in new[] { ("phpmyadmin", settings.PhpMyAdminPort), ("adminer", settings.AdminerPort) })
+        {
+            var domain = $"{id}.{settings.Tld}";
+            if (port == 0 || plan.Sites.All(site => site.Site.Domain != domain))
+            {
+                continue;
+            }
+
+            if (port != front.Http && port != front.Https && (current?.Panels.Values.Contains(port) == true || Ports.IsFree(settings.Address, port)))
+            {
+                result[domain] = port;
+            }
+            else
+            {
+                _problems.Add($"{domain}: " + Tr($"Port {port} zajmuje {Ports.Owner(port)}. Panel działa tylko pod swoją domeną."));
+            }
+        }
+
+        return result;
     }
 
     private bool AddressChanged(Settings settings) =>
@@ -952,9 +984,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         {
             Ready = isServer ? (AppServer.Address, site.AppPort) : null,
             ReadyOnAnyAddress = isServer,
-            Prepare = isServer && site.Site.Profile == "node"
-                ? () => AppServer.NeedsPackages(site.Site.Path) ? Tr("Brakuje pakietów projektu. Zainstaluj je w ustawieniach strony albo poleceniem npm install.") : null
-                : null,
+            Prepare = isServer ? () => AppServer.Prepare(home, site) : null,
         };
     }
 

@@ -15,6 +15,9 @@ public sealed record Pool(string Key, Runtime Php, string Ini, IReadOnlyDictiona
     /** <summary>Node.js downloaded by Vhostel, or null when the one from Windows is used.</summary> */
     public Runtime? Node { get; init; }
 
+    /** <summary>Python downloaded by Vhostel, or null when the one from Windows is used.</summary> */
+    public Runtime? Python { get; init; }
+
     public int PortCount => ManagesWorkers ? 1 : Workers;
 
     public string IniDirectory(Home home) => Path.Combine(home.Generated, "php", Key);
@@ -34,7 +37,7 @@ public sealed record Pool(string Key, Runtime Php, string Ini, IReadOnlyDictiona
             ["PHP_INI_SCAN_DIR"] = "",
             ["PATH"] = (Tools == "" ? "" : Tools + ";") + Php.Directory + ";" + Environment.GetEnvironmentVariable("PATH"),
         };
-        foreach (var (key, value) in NodeVersions.Environment(home, Node))
+        foreach (var (key, value) in NodeVersions.Environment(home, Node).Concat(PythonVersions.Variables(home)))
         {
             env.TryAdd(key, value);
         }
@@ -137,7 +140,9 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
         var taken = home.LoadSites().SelectMany(site => site.Names).ToHashSet();
         return [.. tools.Select(tool => new SiteConfig
         {
-            Domain = $"{tool.Id}.{settings.Tld}", Path = tool.Directory, Profile = "php", Php = php?.Version ?? "8.5", Workers = 2, Ini = "display_errors = Off",
+            Domain = $"{tool.Id}.{settings.Tld}", Path = tool.Directory, Profile = "php", Php = php?.Version ?? "8.5", Workers = 2,
+            // phpMyAdmin builds a full trace for every notice, and newer PHP versions report thousands of deprecated calls per page.
+            Ini = "display_errors = Off\nerror_reporting = E_ALL & ~E_DEPRECATED",
             Allow = tool.Id == "phpmyadmin"
                 ? [Path.Combine(home.Generated, "phpmyadmin.php"), Path.Combine(home.Root, "config", "phpmyadmin.php"), Path.Combine(home.Run, "phpmyadmin")]
                 : [],
@@ -181,10 +186,12 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
         var workers = site.Workers == 0 ? settings.Workers : site.Workers;
         var env = string.Join('\n', site.Env.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
         var node = NodeVersions.Choose(settings, store, site).Runtime;
+        var python = PythonVersions.Choose(settings, store, site).Runtime;
         return new Pool(Home.Hash($"{php.Directory}\n{workers}\n{env}\n{ini}"), php, ini, site.Env, workers)
         {
             Node = node,
-            Tools = string.Join(';', NodeVersions.Directories(home, node).Append(Composer.Directory(home, php)).Where(directory => directory != "")),
+            Python = python,
+            Tools = string.Join(';', PythonVersions.Directories(site.Path, python).Concat(NodeVersions.Directories(home, node)).Append(Composer.Directory(home, php)).Where(directory => directory != "")),
         };
     }
 

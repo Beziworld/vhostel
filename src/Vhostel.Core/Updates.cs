@@ -15,25 +15,43 @@ public sealed record ComponentUpdate(string Component, string Name, string Insta
 public sealed record ProgramUpdate(string Version, Uri Url, string Sha256, string Notes);
 
 /** <summary>Result of the last check, kept on disk so that opening the window does not repeat it.</summary> */
-public sealed record UpdateReport(DateTime Checked, List<ComponentUpdate> Components, ProgramUpdate? Program, List<string> Failures);
+public sealed record UpdateReport(DateTime Checked, List<ComponentUpdate> Components, ProgramUpdate? Program, List<string> Failures)
+{
+    /** <summary>The program is checked more often than components, because that takes a single request.</summary> */
+    public DateTime ProgramChecked { get; init; }
+
+    /** <summary>Reason why the program could not be checked, or an empty text.</summary> */
+    public string ProgramFailure { get; init; } = "";
+}
 
 /** <summary>Finds and installs newer versions of downloaded components and of the program itself.</summary> */
 public sealed class Updates(Home home, string commandLineTool)
 {
     private const string Releases = "https://api.github.com/repos/Beziworld/vhostel/releases?per_page=10";
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
+    private static readonly TimeSpan ProgramInterval = TimeSpan.FromHours(1);
 
     private readonly RuntimeStore _store = new(home);
 
     private string ReportFile => Path.Combine(home.Run, "updates.json");
 
-    /** <summary>Returns the stored result while it is fresh; entries installed in the meantime are left out.</summary> */
-    public async Task<UpdateReport> CheckAsync(bool force)
+    /**
+     * <summary>Returns the stored result while it is fresh; entries installed in the meantime are left out.</summary>
+     * <param name="force">Asks for everything again.</param>
+     * <param name="program">Asks for the program again, without components.</param>
+     */
+    public async Task<UpdateReport> CheckAsync(bool force, bool program = false)
     {
         var report = force ? null : ReadReport();
         if (report is null || DateTime.UtcNow - report.Checked > CheckInterval)
         {
             report = await DownloadReportAsync();
+            program = true;
+        }
+
+        if (program || DateTime.UtcNow - report.ProgramChecked > ProgramInterval)
+        {
+            report = await CheckProgramAsync(report);
             File.WriteAllText(ReportFile, JsonSerializer.Serialize(report));
         }
 
@@ -41,7 +59,7 @@ public sealed class Updates(Home home, string commandLineTool)
         return report with
         {
             Components = [.. report.Components.Where(item => installed.Contains((item.Component, item.Installed)) && !installed.Contains((item.Component, item.Available))).Select(item => ForUsers(item, Choices(item.Component))).OfType<ComponentUpdate>()],
-            Program = report.Program is { } program && IsNewer(program.Version, Current) ? program : null,
+            Program = report.Program is { } release && IsNewer(release.Version, Current) ? release : null,
         };
     }
 
@@ -52,7 +70,7 @@ public sealed class Updates(Home home, string commandLineTool)
         return component switch
         {
             "php" => [.. home.LoadSites().Select(site => (site.Domain, site.Php == "" ? standard : site.Php))],
-            "node" => new Operations(home).NodeUsers(),
+            "node" or "python" => new Operations(home).ToolUsers(component),
             _ => [.. home.LoadServices().Where(service => service.Component == component).Select(service => (service.Name, DataFiles.Specification(home, home.LoadRecipes()[component], service)))],
         };
     }
@@ -186,7 +204,7 @@ public sealed class Updates(Home home, string commandLineTool)
     public static List<ComponentUpdate> Compare(Recipe recipe, IEnumerable<string> installed, IReadOnlyCollection<string> offered)
     {
         // Other components have a single current version, so a new line simply replaces the previous one.
-        var keepsLine = recipe.Id is "php" or "node" || recipe.Service?.PerLine == true;
+        var keepsLine = recipe.Id is "php" or "node" or "python" || recipe.Service?.PerLine == true;
         return [.. installed.GroupBy(version => keepsLine ? recipe.Line(version) : "").Select(line =>
         {
             var current = line.MaxBy(RuntimeStore.ParseVersion)!;
@@ -244,17 +262,20 @@ public sealed class Updates(Home home, string commandLineTool)
             failures.Add($"Composer: {exception.Message}");
         }
 
-        ProgramUpdate? program = null;
+        return new UpdateReport(DateTime.UtcNow, [.. found.SelectMany(items => items), .. composer], null, failures);
+    }
+
+    /** <summary>A failed check keeps the release found earlier.</summary> */
+    private static async Task<UpdateReport> CheckProgramAsync(UpdateReport report)
+    {
         try
         {
-            program = ParseProgram(await RuntimeStore.GetTextAsync(new Uri(Releases)), Current);
+            return report with { Program = ParseProgram(await RuntimeStore.GetTextAsync(new Uri(Releases)), Current), ProgramChecked = DateTime.UtcNow, ProgramFailure = "" };
         }
         catch (Exception exception) when (IsTemporary(exception))
         {
-            failures.Add($"Vhostel: {exception.Message}");
+            return report with { ProgramChecked = DateTime.UtcNow, ProgramFailure = exception.Message };
         }
-
-        return new UpdateReport(DateTime.UtcNow, [.. found.SelectMany(items => items), .. composer], program, failures);
     }
 
     private static bool IsTemporary(Exception exception) => exception is VhostelException or JsonException or OperationCanceledException or KeyNotFoundException or InvalidOperationException;

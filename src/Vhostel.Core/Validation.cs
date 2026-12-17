@@ -44,6 +44,12 @@ public static partial class Validation
 
         Domain("a." + settings.Tld);
         int[] ports = [settings.HttpPort, settings.HttpsPort, settings.FallbackHttpPort, settings.FallbackHttpsPort, settings.FirstPoolPort];
+        int[] own = [.. new[] { settings.HttpPort, settings.HttpsPort, settings.PhpMyAdminPort, settings.AdminerPort }.Where(port => port != 0)];
+        if (settings.PhpMyAdminPort is < 0 or > 65535 || settings.AdminerPort is < 0 or > 65535 || own.Distinct().Count() != own.Length)
+        {
+            throw new VhostelException("Porty HTTP, HTTPS, phpMyAdmina i Adminera muszą być różne i mieścić się w zakresie 1-65535.");
+        }
+
         if (ports.Any(port => port is < 1 or > 65535) || settings.Workers is < 1 or > 64)
         {
             throw new VhostelException("Porty muszą mieścić się w zakresie 1-65535, a workers w zakresie 1-64.");

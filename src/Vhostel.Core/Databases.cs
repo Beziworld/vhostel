@@ -17,7 +17,7 @@ public static partial class Databases
     private const string MySqlList = """
         SELECT s.schema_name, COALESCE(SUM(t.data_length + t.index_length), 0), COUNT(t.table_name)
         FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name
-        WHERE s.schema_name NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')
+        WHERE s.schema_name NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema', 'phpmyadmin')
         GROUP BY s.schema_name ORDER BY s.schema_name
         """;
 

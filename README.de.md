@@ -7,7 +7,7 @@ Lokaler Webserver für Windows: nginx oder Apache, PHP, Datenbanken, Redis, Node
 - **PHP 5.6 bis 8.6**, viele Versionen gleichzeitig, heruntergeladen von php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin und Adminer**, heruntergeladen von den Herstellern
 - **Fertige Anwendungen**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony und über 30 weitere oder ein beliebiges Composer-Paket
-- **Node.js-Websites** neben PHP: Vite, Next.js, Express oder jedes andere Programm mit eigenem Server, auch in Python, mit Domain und HTTPS
+- **Node.js-Websites** neben PHP: Vite, Next.js, Express oder jedes andere Programm mit eigenem Server, auch in **Python** (3.8 bis 3.15, heruntergeladen von python.org), mit Domain und HTTPS
 - **Composer** inbegriffen: wird mit PHP installiert, verfügbar im Terminal jeder Website und als Schaltflächen in ihren Einstellungen
 - **Datenbanken**: Import, Export und Sicherungen
 - **Aktualisierung** von PHP, Datenbanken und des Programms selbst, auch über mehrere Versionslinien
@@ -127,7 +127,7 @@ Einmal täglich fragt das Programm die Hersteller nach neueren Versionen. Abscha
 
 Die Seite **Diagnose** prüft Ports, Microsoft-Pakete, PHP-Versionen, Domains, das Zertifikat und den freien Speicher. Sie kann auch die Verzeichnisse von Vhostel und der Websites von der Überprüfung durch Windows Defender ausschließen. Große Projekte werden schneller, aber Defender erkennt dort keine schädlichen Dateien.
 
-Xdebug wird für jede Website einzeln eingeschaltet und wartet auf das Signal der Browser-Erweiterung auf Port 9003. Node.js funktioniert wie in nvm, aber ohne das ganze System umzuschalten: Jede Website kann eine eigene Version für Terminal und Hintergrundprozesse haben. Ohne Auswahl entscheidet `.nvmrc`, `.node-version` oder `package.json` des Projekts, danach die Standardversion und zuletzt Windows.
+Xdebug wird für jede Website einzeln eingeschaltet und wartet auf das Signal der Browser-Erweiterung auf Port 9003. Node.js funktioniert wie in nvm, aber ohne das ganze System umzuschalten: Jede Website kann eine eigene Version für Terminal und Hintergrundprozesse haben. Ohne Auswahl entscheidet `.nvmrc`, `.node-version` oder `package.json` des Projekts, danach die Standardversion und zuletzt Windows. Python folgt denselben Regeln mit `.python-version`, und die Pakete eines Projekts liegen in seiner eigenen `.venv`.
 
 ## Website freigeben
 
