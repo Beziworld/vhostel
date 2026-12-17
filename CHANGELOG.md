@@ -2,6 +2,12 @@
 
 Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-17
+
+### Fixed
+
+- Number fields no longer show white arrows of the browser in the dark theme.
+
 ## [0.6.0] - 2026-12-17
 
 ### Added
@@ -137,6 +143,7 @@ First public release.
 - Installer that downloads missing Microsoft packages.
 - Autostart with Windows, a status icon near the clock and the `vhostel` command in the terminal.
 
+[0.6.1]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.4.0

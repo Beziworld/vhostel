@@ -2,6 +2,12 @@
 
 Numery wersji są zgodne z [Semantic Versioning](https://semver.org/lang/pl/).
 
+## [0.6.1] - 2026-12-17
+
+### Naprawione
+
+- Pola liczbowe nie pokazują już białych strzałek przeglądarki w ciemnym motywie.
+
 ## [0.6.0] - 2026-12-17
 
 ### Dodane
@@ -137,6 +143,7 @@ Pierwsze wydanie publiczne.
 - Instalator pobierający brakujące pakiety Microsoft.
 - Autostart z Windows, ikona stanu przy zegarze i polecenie `vhostel` w terminalu.
 
+[0.6.1]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.4.0
