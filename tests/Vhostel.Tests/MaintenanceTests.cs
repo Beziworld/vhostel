@@ -219,7 +219,7 @@ public sealed class MaintenanceTests : IDisposable
         }
 
         var project = Directory.CreateDirectory(Path.Combine(_directory, "project")).FullName;
-        NodeChoice Choose(string own, string standard) =>
+        ToolChoice Choose(string own, string standard) =>
             NodeVersions.Choose(new Settings { Node = standard }, new RuntimeStore(_home), new SiteConfig { Domain = "a.test", Path = project, Node = own });
 
         Assert.Null(Choose("", "").Runtime);

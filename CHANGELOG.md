@@ -2,6 +2,27 @@
 
 Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-17
+
+### Added
+
+- Python 3.8 to 3.15 downloaded from python.org, several versions side by side, chosen for every site, by `.python-version` or as the default one. Packages from `requirements.txt` are installed into the `.venv` of the project with one button.
+- Version number and a check for updates at the bottom of the menu.
+- Settings of a site show that its start page is missing and which pages were found instead.
+- Ports of sites (80 and 443) are changed in the settings, and phpMyAdmin and Adminer can have their own ports.
+
+### Changed
+
+- New versions of Vhostel are noticed within an hour instead of a day.
+
+### Fixed
+
+- phpMyAdmin on PHP 8.6 no longer loads for minutes and ends with an empty page.
+- phpMyAdmin has its storage of bookmarks, history and relations configured.
+- When the spare port is taken as well, the next free one is used.
+- The page explaining error 403 on Apache shows national characters correctly and is worded more clearly.
+- Some texts of sites with their own server were always in Polish.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
@@ -116,6 +137,7 @@ First public release.
 - Installer that downloads missing Microsoft packages.
 - Autostart with Windows, a status icon near the clock and the `vhostel` command in the terminal.
 
+[0.6.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.3.0

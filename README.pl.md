@@ -7,7 +7,7 @@ Lokalny serwer WWW dla Windows: nginx lub Apache, PHP, bazy danych, Redis, Node.
 - **PHP od 5.6 do 8.6**, wiele wersji jednocześnie, pobieranych z php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin i Adminer**, pobierane od producentów
 - **Gotowe aplikacje**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony i ponad 30 innych albo dowolny pakiet Composera
-- **Strony na Node.js** obok tych na PHP: Vite, Next.js, Express albo dowolny program z własnym serwerem, także w Pythonie, z domeną i HTTPS
+- **Strony na Node.js** obok tych na PHP: Vite, Next.js, Express albo dowolny program z własnym serwerem, także w **Pythonie** (od 3.8 do 3.15, pobieranym z python.org), z domeną i HTTPS
 - **Composer** w zestawie: instaluje się z PHP, działa w terminalu każdej strony i jako przyciski w jej ustawieniach
 - **Bazy danych**: import, eksport i kopie zapasowe
 - **Aktualizacje** PHP, baz i samego programu, także przez wiele linii wersji
@@ -127,7 +127,7 @@ Raz dziennie program pyta producentów o nowsze wersje. Wyłączysz to w ustawie
 
 Zakładka **Diagnostyka** sprawdza porty, pakiety Microsoft, wersje PHP, domeny, certyfikat i wolne miejsce. Może też wyłączyć katalogi Vhostela i stron ze skanowania Windows Defender. Duże projekty przyspieszą, ale Defender nie wykryje tam złośliwych plików.
 
-Xdebug włącza się osobno dla każdej strony i czeka na sygnał z rozszerzenia przeglądarki na porcie 9003. Node.js działa jak w nvm, ale bez przełączania całego systemu: każda strona może mieć własną wersję dla terminala i procesów w tle. Bez wyboru decyduje `.nvmrc`, `.node-version` lub `package.json` projektu, potem wersja domyślna, a na końcu Windows.
+Xdebug włącza się osobno dla każdej strony i czeka na sygnał z rozszerzenia przeglądarki na porcie 9003. Node.js działa jak w nvm, ale bez przełączania całego systemu: każda strona może mieć własną wersję dla terminala i procesów w tle. Bez wyboru decyduje `.nvmrc`, `.node-version` lub `package.json` projektu, potem wersja domyślna, a na końcu Windows. Python działa na tych samych zasadach z plikiem `.python-version`, a pakiety projektu trafiają do jego własnego `.venv`.
 
 ## Udostępnianie strony
 

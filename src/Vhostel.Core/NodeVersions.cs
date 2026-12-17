@@ -5,13 +5,13 @@ namespace Vhostel.Core;
 
 /**
  * <summary>
- * Version of Node.js used by a site. Source is site, project, default or system; Runtime is null for the one from Windows.
+ * Version of Node.js or Python used by a site. Source is site, project, default or system; Runtime is null for the one from Windows.
  * Missing is the version requested by the project that is not installed, and File is where the project requests it.
  * </summary>
  */
-public sealed record NodeChoice(string Source, string Specification, Runtime? Runtime, string File = "", string Missing = "");
+public sealed record ToolChoice(string Source, string Specification, Runtime? Runtime, string File = "", string Missing = "");
 
-/** <summary>Newest release of a Node.js line.</summary> */
+/** <summary>Newest release of a Node.js or Python line.</summary> */
 public sealed record NodeLine(string Line, string Version, bool Lts);
 
 /** <summary>Selects a Node.js version for every project separately, without changing the whole system.</summary> */
@@ -32,29 +32,32 @@ public static class NodeVersions
     };
 
     /** <summary>The order is: the site, files of the project, the default version and finally Windows.</summary> */
-    public static NodeChoice Choose(Settings settings, RuntimeStore store, SiteConfig site)
+    public static ToolChoice Choose(Settings settings, RuntimeStore store, SiteConfig site) => Choose(Id, site.Node, settings.Node, Requested(site.Path), store);
+
+    /** <summary>Common rules for every tool chosen per site.</summary> */
+    internal static ToolChoice Choose(string id, string own, string standard, (string File, string Version) requested, RuntimeStore store)
     {
-        if (site.Node == System)
+        if (own == System)
         {
-            return new NodeChoice(System, "", null);
+            return new ToolChoice(System, "", null);
         }
 
-        if (site.Node != "")
+        if (own != "")
         {
-            return new NodeChoice("site", site.Node, store.Resolve(Id, site.Node));
+            return new ToolChoice("site", own, store.Resolve(id, own));
         }
 
-        var (file, wanted) = Requested(site.Path);
-        var installed = store.List(Id);
+        var (file, wanted) = requested;
+        var installed = store.List(id);
         Runtime? Find(string specification) => specification == "" ? null : installed.FirstOrDefault(runtime => RuntimeStore.Matches(runtime.Version, specification));
-        if (Find(wanted) is { } requested)
+        if (Find(wanted) is { } found)
         {
-            return new NodeChoice("project", wanted, requested, file);
+            return new ToolChoice("project", wanted, found, file);
         }
 
-        return Find(settings.Node) is { } standard
-            ? new NodeChoice("default", settings.Node, standard, file, wanted)
-            : new NodeChoice(System, "", null, file, wanted);
+        return Find(standard) is { } usual
+            ? new ToolChoice("default", standard, usual, file, wanted)
+            : new ToolChoice(System, "", null, file, wanted);
     }
 
     /** <summary>Reads the version from .nvmrc, .node-version or package.json; both texts are empty when none is stated clearly.</summary> */
@@ -137,7 +140,7 @@ public static class NodeVersions
         }
     }
 
-    private static string? Read(string file)
+    internal static string? Read(string file)
     {
         try
         {

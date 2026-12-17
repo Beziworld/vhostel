@@ -71,6 +71,16 @@ internal sealed class Commands
                 return await ImportSitesAsync(rest);
             case ["doctor"]:
                 return await DiagnoseAsync();
+            case ["ports", "phpmyadmin" or "adminer", var port]:
+                var current = _home.LoadSettings();
+                _operations.SetPorts(current.HttpPort, current.HttpsPort, args[1] == "adminer" ? current.PhpMyAdminPort : Number(port), args[1] == "adminer" ? Number(port) : current.AdminerPort);
+                Print($"Zapisano port: {port}.");
+                return await ReloadIfRunningAsync();
+            case ["ports", var http, var https]:
+                var settings = _home.LoadSettings();
+                _operations.SetPorts(Number(http), Number(https), settings.PhpMyAdminPort, settings.AdminerPort);
+                Print($"Strony używają teraz portów {http} i {https}.");
+                return await ReloadIfRunningAsync();
             case ["dns", "on" or "off"]:
                 _operations.SetDns(args[1] == "on", Environment.ProcessPath!);
                 Print(args[1] == "on" ? "Lokalny DNS jest włączony. Nowe domeny nie wymagają już zgody administratora." : "Lokalny DNS jest wyłączony.");
@@ -162,12 +172,14 @@ internal sealed class Commands
                 return 0;
             case ["php", .. var rest]:
                 return Php(rest);
-            case ["node", "default", var version]:
-                _operations.SetDefaultNode(version is "-" or NodeVersions.System ? "" : version);
-                Print($"Domyślna wersja Node.js: {version}.");
+            case ["node" or "python", "default", var version]:
+                _operations.SetDefaultTool(args[0], version is "-" or NodeVersions.System ? "" : version);
+                Print($"Domyślna wersja {(args[0] == "node" ? "Node.js" : "Python")}: {version}.");
                 return await ReloadIfRunningAsync();
             case ["node" or "npm" or "npx", .. var rest]:
                 return Node(args[0], rest);
+            case ["python" or "pip", .. var rest]:
+                return Python(args[0] == "pip" ? rest.Prepend("pip").Prepend("-m") : rest);
             case ["composer", .. var rest]:
                 return await ComposerAsync(rest);
             default:
@@ -176,6 +188,8 @@ internal sealed class Commands
                 return 2;
         }
     }
+
+    private static int Number(string text) => int.TryParse(text, out var number) ? number : throw new VhostelException($"To nie jest numer portu: {text}");
 
     private static void Print(string text) => Console.WriteLine(Tr(text));
 
@@ -370,6 +384,11 @@ internal sealed class Commands
     {
         var updates = new Updates(_home, Environment.ProcessPath!);
         var report = await updates.CheckAsync(true);
+        if (report.ProgramFailure != "")
+        {
+            Print($"Nie sprawdzono: Vhostel: {report.ProgramFailure}");
+        }
+
         foreach (var failure in report.Failures)
         {
             Print($"Nie sprawdzono: {failure}");
@@ -533,9 +552,9 @@ internal sealed class Commands
                 await _operations.SetXdebugAsync(domain, args[2] == "on", Print);
                 Print($"{domain}: Xdebug {(args[2] == "on" ? Tr("włączony") : Tr("wyłączony"))}.");
                 return await ReloadIfRunningAsync();
-            case ["node", var domain, var version]:
-                _operations.SetNode(domain, version switch { "-" => NodeVersions.System, "auto" => "", _ => version });
-                Print($"{domain} używa teraz Node.js {version}.");
+            case ["node" or "python", var domain, var version]:
+                _operations.SetTool(domain, args[0], version switch { "-" => NodeVersions.System, "auto" => "", _ => version });
+                Print($"{domain} używa teraz {(args[0] == "node" ? "Node.js" : "Python")} {version}.");
                 return await ReloadIfRunningAsync();
             case ["autostart", var domain, "on" or "off"]:
                 _operations.SetFlag(domain, "autostart", args[2] == "on");
@@ -682,6 +701,31 @@ internal sealed class Commands
         }
 
         start.Environment["PATH"] = string.Join(';', NodeVersions.Directories(_home, node).Append(Environment.GetEnvironmentVariable("PATH")));
+        using var process = Process.Start(start)!;
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+
+    /** <summary>Uses the virtual environment of the project when there is one.</summary> */
+    private int Python(IEnumerable<string> arguments)
+    {
+        var site = CurrentSite();
+        var choice = PythonVersions.Choose(_home.LoadSettings(), new RuntimeStore(_home), site);
+        if (choice.Missing != "")
+        {
+            Console.Error.WriteLine(Tr($"Plik {choice.File} wymaga Pythona {choice.Missing}. Pobierz tę wersję: vhostel install python {choice.Missing}"));
+        }
+
+        var directories = PythonVersions.Directories(site.Path, choice.Runtime).ToList();
+        var program = directories.Select(directory => Path.Combine(directory, "python.exe")).FirstOrDefault(File.Exists)
+            ?? throw new VhostelException("Dla tego katalogu nie wybrano wersji Pythona z Vhostela. Użyj: vhostel install python 3.14, a potem: vhostel python default 3.14");
+        var start = new ProcessStartInfo(program, arguments) { UseShellExecute = false };
+        foreach (var (key, value) in PythonVersions.Variables(_home))
+        {
+            start.Environment[key] = value;
+        }
+
+        start.Environment["PATH"] = string.Join(';', directories.Append(Environment.GetEnvironmentVariable("PATH")));
         using var process = Process.Start(start)!;
         process.WaitForExit();
         return process.ExitCode;

@@ -7,7 +7,7 @@ Local web server for Windows: nginx or Apache, PHP, databases, Redis, Node.js an
 - **PHP 5.6 to 8.6**, many versions at once, downloaded from php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin and Adminer**, downloaded from their vendors
 - **Ready applications**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony and over 30 more, or any Composer package
-- **Node.js sites** next to PHP ones: Vite, Next.js, Express or any other program with its own server, including Python, with a domain and HTTPS
+- **Node.js sites** next to PHP ones: Vite, Next.js, Express or any other program with its own server, including **Python** (3.8 to 3.15, downloaded from python.org), with a domain and HTTPS
 - **Composer** built in: installed with PHP, available in the terminal of every site and as buttons in its settings
 - **Databases**: import, export and backups
 - **Updates** of PHP, databases and the program itself, also across several release lines
@@ -127,7 +127,7 @@ Vendors are asked for newer versions once a day. Turn it off in the settings or 
 
 The **Diagnostics** page checks ports, Microsoft packages, PHP versions, domains, the certificate and free space. It can also exclude the directories of Vhostel and of the sites from Windows Defender scanning. This makes large projects faster, but Defender will not detect malicious files there.
 
-Xdebug is turned on separately for every site and listens for the trigger of the browser extension on port 9003. Node.js works like in nvm, but without switching the whole system: every site can have its own version for the terminal and background processes. Without a choice it follows `.nvmrc`, `.node-version` or `package.json` of the project, then the default version, then Windows.
+Xdebug is turned on separately for every site and listens for the trigger of the browser extension on port 9003. Node.js works like in nvm, but without switching the whole system: every site can have its own version for the terminal and background processes. Without a choice it follows `.nvmrc`, `.node-version` or `package.json` of the project, then the default version, then Windows. Python follows the same rules with `.python-version`, and the packages of a project are kept in its own `.venv`.
 
 ## Sharing a site
 

@@ -29,6 +29,7 @@ Diese Programme sind nicht Teil von Vhostel. Sie kommen direkt von den Herstelle
 | phpMyAdmin | GPL-2.0 | https://www.phpmyadmin.net |
 | Adminer | Apache-2.0 oder GPL-2.0 | https://www.adminer.org |
 | Node.js | MIT | https://nodejs.org |
+| Python | PSF-2.0 | https://www.python.org |
 | Composer | MIT | https://getcomposer.org |
 | Xdebug | Xdebug License | https://xdebug.org |
 | ngrok | proprietär, kostenloser Tarif verfügbar | https://ngrok.com |

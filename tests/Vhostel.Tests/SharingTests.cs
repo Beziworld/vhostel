@@ -110,6 +110,79 @@ public sealed class SharingTests : IDisposable
         Assert.Null(AppServer.Suggest(project));
     }
 
+    [Theory]
+    [InlineData(".python-version", "3.12.4\n", "3.12")]
+    [InlineData("runtime.txt", "python-3.11.9", "3.11")]
+    [InlineData("pyproject.toml", "[project]\nrequires-python = \"~=3.13.0\"\n", "3.13")]
+    [InlineData("pyproject.toml", "[project]\nrequires-python = \">=3.10\"\n", "")]
+    public void Python_line_is_read_from_the_project(string file, string content, string expected)
+    {
+        var project = Directory.CreateDirectory(Path.Combine(_root, "py")).FullName;
+        File.WriteAllText(Path.Combine(project, file), content);
+
+        Assert.Equal(expected, PythonVersions.Requested(project).Version);
+    }
+
+    [Fact]
+    public void Virtual_environment_protects_its_python_and_comes_first()
+    {
+        AddRuntime("python", "3.13.1");
+        AddRuntime("python", "3.14.2");
+        var project = Directory.CreateDirectory(Path.Combine(_root, "py")).FullName;
+        File.WriteAllText(Path.Combine(project, "manage.py"), "");
+        Assert.Equal("python", _operations.AddSite(project, "py.test").Site.Profile);
+        _operations.SetTool("py.test", "python", "3.14");
+        var store = new RuntimeStore(_home);
+        Assert.Throws<VhostelException>(() => _operations.Uninstall(store.Resolve("python", "3.14")));
+
+        var old = store.Resolve("python", "3.13");
+        Directory.CreateDirectory(Path.Combine(project, ".venv"));
+        File.WriteAllText(Path.Combine(project, ".venv", "pyvenv.cfg"), $"home = {old.Directory}\nversion = 3.13.1\n");
+        Assert.Throws<VhostelException>(() => _operations.Uninstall(old));
+
+        var pool = Plan.Build(_home).Sites.Single(site => site.Site.Domain == "py.test").Pool;
+        Assert.StartsWith(Path.Combine(project, ".venv", "Scripts") + ";" + store.Resolve("python", "3.14").Directory, pool.Tools);
+    }
+
+    [Fact]
+    public void Ports_are_changed_together_and_must_differ()
+    {
+        _operations.SetPorts(8080, 8443, 8081, 0);
+        var settings = _home.LoadSettings();
+        Assert.Equal((8080, 8443, 8081, 0), (settings.HttpPort, settings.HttpsPort, settings.PhpMyAdminPort, settings.AdminerPort));
+        Assert.Throws<VhostelException>(() => _operations.SetPorts(8080, 8443, 8080, 0));
+        Assert.Throws<VhostelException>(() => _operations.SetPorts(0, 8443, 0, 0));
+    }
+
+    [Fact]
+    public void Panel_listens_on_its_own_port()
+    {
+        AddRuntime("phpmyadmin", "5.2.3");
+        var plan = Plan.Build(_home);
+        var site = plan.Sites.Single(item => item.Site.Domain == "phpmyadmin.test");
+        var ports = new FrontPorts(80, 443) { Panels = new Dictionary<string, int> { ["phpmyadmin.test"] = 8081 } };
+        Assert.Contains("listen 127.77.0.1:8081;", NginxConfig.Site(_home, plan, site, ports, null));
+        Assert.DoesNotContain("8081", NginxConfig.Site(_home, plan, site, new FrontPorts(80, 443), null));
+        Assert.Contains("~E_DEPRECATED", site.Pool.Ini);
+    }
+
+    [Fact]
+    public void Explanation_of_error_403_does_not_depend_on_the_encoding() =>
+        Assert.All(NginxConfig.Forbidden("a.test"), character => Assert.InRange(character, ' ', '~'));
+
+    [Fact]
+    public void Python_list_skips_previews_and_other_builds()
+    {
+        var (offers, next) = RuntimeStore.ParsePython("""
+            {"versions":[{"id":"pythoncore-3.16-64","sort-version":"3.16.0a3","url":"https://www.python.org/a.zip"},
+            {"id":"pythoncore-3.14t-64","sort-version":"3.14.1","url":"https://www.python.org/t.zip"},
+            {"id":"pythoncore-3.14-64","sort-version":"3.14.1","url":"https://www.python.org/b.zip","hash":{"sha256":"ab"}}],"next":"older.json"}
+            """, new Uri("https://www.python.org/ftp/python/index.json"));
+
+        Assert.Equal([new Offer("3.14.1", new Uri("https://www.python.org/b.zip"), "ab")], offers);
+        Assert.Equal("https://www.python.org/ftp/python/older.json", next!.ToString());
+    }
+
     [Fact]
     public void Site_with_its_own_server_is_forwarded_without_php()
     {

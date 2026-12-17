@@ -51,6 +51,14 @@ public static partial class AppServer
         return Names(package, "dependencies").Concat(Names(package, "devDependencies")).Any();
     }
 
+    /** <summary>Work done before the server starts; a returned text explains why it cannot.</summary> */
+    public static string? Prepare(Home home, SitePlan site) => site.Site.Profile switch
+    {
+        "node" when NeedsPackages(site.Site.Path) => Tr("Brakuje pakietów projektu. Zainstaluj je w ustawieniach strony albo poleceniem npm install."),
+        "python" => PythonVersions.Prepare(home, site.Site.Path, site.Pool.Python),
+        _ => null,
+    };
+
     /** <summary>Runs npm install with the Node.js version of the site.</summary> */
     public static async Task InstallPackagesAsync(Home home, SiteConfig site, Action<string> log)
     {
@@ -104,17 +112,16 @@ public static partial class AppServer
 
     private static string? SuggestPython(string path)
     {
-        var python = File.Exists(Path.Combine(path, ".venv", "Scripts", "python.exe")) ? @".venv\Scripts\python" : "python";
         if (File.Exists(Path.Combine(path, "manage.py")))
         {
-            return $"{python} manage.py runserver {Address}:%PORT%";
+            return $"python manage.py runserver {Address}:%PORT%";
         }
 
         var requirements = string.Join('\n', new[] { "requirements.txt", "pyproject.toml" }.Select(file => Path.Combine(path, file)).Where(File.Exists).Select(File.ReadAllText)).ToLowerInvariant();
         var module = new[] { "app", "main" }.FirstOrDefault(name => File.Exists(Path.Combine(path, name + ".py")));
         return module is null ? null
-            : requirements.Contains("fastapi") ? $"{python} -m uvicorn {module}:app --reload --port %PORT%"
-            : requirements.Contains("flask") ? $"{python} -m flask --app {module} run --debug --port %PORT%"
+            : requirements.Contains("fastapi") ? $"python -m uvicorn {module}:app --reload --port %PORT%"
+            : requirements.Contains("flask") ? $"python -m flask --app {module} run --debug --port %PORT%"
             : null;
     }
 

@@ -131,7 +131,7 @@ public sealed class Operations(Home home)
         var user = runtime.Id == "php"
             ? home.LoadSites().FirstOrDefault(site => (site.Php == "" ? home.LoadSettings().Php : site.Php) is not "" and var wanted && Needs(wanted))?.Domain
             : runtime.Id == ApacheConfig.Server && others.Count == 0 ? home.LoadSites().FirstOrDefault(site => site.UsesApache)?.Domain
-            : runtime.Id == NodeVersions.Id ? NodeUsers().FirstOrDefault(item => Needs(item.Version)).Name
+            : runtime.Id is NodeVersions.Id or PythonVersions.Id ? ToolUsers(runtime.Id).FirstOrDefault(item => Needs(item.Version)).Name
             : home.LoadServices().FirstOrDefault(service => service.Component == runtime.Id && Needs(DataFiles.Specification(home, home.LoadRecipes()[service.Component], service)))?.Name;
         if (user is not null)
         {
@@ -325,6 +325,18 @@ public sealed class Operations(Home home)
     public void SetIdle(int minutes) =>
         SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "phpIdleMinutes", minutes.ToString()));
 
+    /** <summary>Changes ports of all sites and the additional ports of web panels, where 0 means none.</summary> */
+    public void SetPorts(int http, int https, int phpMyAdmin, int adminer)
+    {
+        var text = File.ReadAllText(home.SettingsFile);
+        foreach (var (key, port) in new[] { ("httpPort", http), ("httpsPort", https), ("phpMyAdminPort", phpMyAdmin), ("adminerPort", adminer) })
+        {
+            text = Home.SetScalar(text, key, port.ToString());
+        }
+
+        SaveSettings(text);
+    }
+
     /** <summary>Changes the ending of suggested domains and of web panels; existing sites keep their addresses.</summary> */
     public void SetTld(string tld, string commandLineTool)
     {
@@ -495,44 +507,52 @@ public sealed class Operations(Home home)
         SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "xdebug", enabled ? "true" : "false"));
     }
 
-    /** <summary>Everything that follows a downloaded Node.js version, including the default one.</summary> */
-    public List<(string Name, string Version)> NodeUsers()
+    /** <summary>Everything that follows a downloaded version of Node.js or Python, including the default one.</summary> */
+    public List<(string Name, string Version)> ToolUsers(string id)
     {
         var settings = home.LoadSettings();
         var store = new RuntimeStore(home);
-        var users = home.LoadSites()
-            .Select(site => (Name: site.Domain, Version: site.Node is not "" and not NodeVersions.System ? site.Node : NodeVersions.Choose(settings, store, site).Specification))
-            .Where(item => item.Version != "").ToList();
-        if (settings.Node != "")
+        var isPython = id == PythonVersions.Id;
+        var users = new List<(string Name, string Version)>();
+        foreach (var site in home.LoadSites())
         {
-            users.Add((Tr("ustawienia domyślne"), settings.Node));
+            var own = isPython ? site.Python : site.Node;
+            users.Add((site.Domain, own is not "" and not NodeVersions.System ? own : (isPython ? PythonVersions.Choose(settings, store, site) : NodeVersions.Choose(settings, store, site)).Specification));
+            if (isPython && PythonVersions.EnvironmentVersion(site.Path) is { Length: > 0 } version)
+            {
+                // A virtual environment stops working together with the line it was created with.
+                users.Add((site.Domain, RuntimeStore.Line(version)));
+            }
         }
 
-        return users;
+        users.Add((Tr("ustawienia domyślne"), isPython ? settings.Python : settings.Node));
+        return [.. users.Where(item => item.Version != "").Distinct()];
     }
 
-    /** <summary>Node.js of sites without their own choice; an empty version means the one from Windows.</summary> */
-    public void SetDefaultNode(string version)
+    /** <summary>Version for sites without their own choice; an empty one means the tool from Windows.</summary> */
+    public void SetDefaultTool(string id, string version)
     {
         if (version != "")
         {
-            new RuntimeStore(home).Resolve(NodeVersions.Id, version);
+            new RuntimeStore(home).Resolve(ToolId(id), version);
         }
 
-        SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "node", version));
+        SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), ToolId(id), version));
     }
 
     /** <summary>An empty version follows the files of the project and the default version.</summary> */
-    public void SetNode(string domain, string version)
+    public void SetTool(string domain, string id, string version)
     {
         var file = ExistingSite(domain);
         if (version is not "" and not NodeVersions.System)
         {
-            new RuntimeStore(home).Resolve(NodeVersions.Id, version);
+            new RuntimeStore(home).Resolve(ToolId(id), version);
         }
 
-        SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "node", version));
+        SaveSite(domain, Home.SetScalar(File.ReadAllText(file), ToolId(id), version));
     }
+
+    private static string ToolId(string id) => id is NodeVersions.Id or PythonVersions.Id ? id : throw new VhostelException($"Nieznany składnik {id}.");
 
     public void WriteHosts()
     {

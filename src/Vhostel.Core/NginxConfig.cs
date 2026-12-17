@@ -11,6 +11,9 @@ public sealed record FrontPorts(int Http, int Https)
     /** <summary>Port of the entry point used by the public tunnel; meaningful only while a site is shared.</summary> */
     public int Share { get; init; }
 
+    /** <summary>Additional ports of web panels by their domains.</summary> */
+    public IReadOnlyDictionary<string, int> Panels { get; init; } = new Dictionary<string, int>();
+
     /** <summary>Ports on which Apache accepts requests forwarded by nginx.</summary> */
     public (int Http, int Https) Apache { get; init; }
 }
@@ -99,6 +102,11 @@ public static partial class NginxConfig
         }
 
         listen += $"\n    listen {site.DirectAddress}:{ports.Http};";
+        if (ports.Panels.TryGetValue(site.Site.Domain, out var own))
+        {
+            listen += $"\n    listen {address}:{own};";
+        }
+
         var user = site.Site.Nginx;
         if (site.Site.Domain == plan.Shared)
         {
@@ -176,11 +184,15 @@ public static partial class NginxConfig
 
     /** <summary>Explains the most common reason for refusing a directory; the path stays hidden, because the site may be shared.</summary> */
     public static string Forbidden(string domain) =>
-        Page(domain, Tr("403: w tym katalogu nie ma pliku index.php ani index.html (sprawdź literówki w nazwie) albo dostęp blokują reguły strony. Katalog wybierzesz w Vhostelu, w ustawieniach strony, jako root folder."));
+        Page(domain, Tr("Strona działa, ale nie ma czego pokazać (403). W jej katalogu brakuje pliku o nazwie dokładnie index.html lub index.php albo dostęp blokują reguły .htaccess. Sprawdź nazwę pliku lub wybierz inny root folder w Vhostelu."));
 
     /** <summary>Small page for a quoted value in the configuration, hence the apostrophes.</summary> */
-    private static string Page(string title, string message) =>
-        $"<!doctype html><meta charset=utf-8><title>{title}</title><p style='font:18px system-ui;max-width:36em;margin:15vh auto'>{message}</p>";
+    private static string Page(string title, string message)
+    {
+        // Apache announces another encoding for such texts, hence the numeric entities.
+        var text = string.Concat(message.Select(character => character < 128 ? character.ToString() : $"&#{(int)character};"));
+        return $"<!doctype html><title>{title}</title><p style='font:18px system-ui;max-width:36em;margin:15vh auto'>{text}</p>";
+    }
 
     /** <summary>Replaces placeholders in a single pass, so inserted values are never expanded again.</summary> */
     public static string Render(string template, Dictionary<string, string> values) =>

@@ -115,19 +115,41 @@ async function act(key, method, args, success) {
 }
 
 /** Reads the stored result, or asks vendors when it is old or when the user wants it. */
-async function checkUpdates(force) {
-  try { store.updates = await host.call('updates', { force }); } catch (error) { if (force) toast(error.message, true); }
+async function checkUpdates(force, program = false) {
+  try { store.updates = await host.call('updates', { force, program }); return true; } catch (error) { if (force || program) toast(error.message, true); return false; }
+}
+
+/** Asks only for a newer version of the program, which the user wants to know now. */
+async function checkProgram() {
+  if (store.busy.check) return;
+  store.busy.check = true;
+  try {
+    if (!await checkUpdates(false, true)) return;
+    const { program, programFailure } = store.updates;
+    if (programFailure) toast(t`Nie sprawdzono: ${programFailure}`, true);
+    else toast(program ? t`Jest nowa wersja Vhostela: ${program.version}.` : t('Masz najnowszą wersję Vhostela.'));
+  } finally { delete store.busy.check; }
 }
 
 /** Address that opens in a browser right now: the domain, or the site's own IP while the hosts file lacks an entry. */
 function addressOf(site) {
   // Web panels are opened without HTTPS until the certificate is trusted, so that no warning of the browser stands in the way.
   const isPanel = !store.state.sites.some((item) => item.domain === site.domain);
-  return store.state.missingHosts.includes(site.domain) || (isPanel && !store.state.trusted) ? site.directUrl : site.url;
+  const ownPort = isPanel && store.state.ports[site.domain.split('.')[0]] > 0;
+  return store.state.missingHosts.includes(site.domain) || (isPanel && !store.state.trusted) || ownPort ? site.directUrl : site.url;
 }
 
 /** Web panel of databases installed next to the sites, or undefined when it does not work now. */
 function panelSite(id) { return store.state.common.snapshot?.sites.find((item) => item.domain.startsWith(id + '.')); }
+
+/** Tools chosen separately for every site, in versions downloaded by Vhostel. */
+const TOOLS = {
+  node: { name: 'Node.js', first: '24', hint: 'Każda strona może mieć inną wersję, bez przełączania całego systemu. Plik .nvmrc w projekcie wybiera ją sam.' },
+  python: { name: 'Python', first: '3.14', hint: 'Każda strona może mieć inną wersję, a jej pakiety trafiają do katalogu .venv projektu. Plik .python-version wybiera wersję sam.' },
+};
+
+/** Release line: 24 for Node.js, 3.14 for Python. */
+const toolLine = (tool, version) => version.split('.').slice(0, tool === 'node' ? 1 : 2).join('.');
 
 const common = {
   computed: {
@@ -140,7 +162,7 @@ const common = {
     missingPackages() { return store.state.common.packages.filter((item) => !item.installed); },
   },
   methods: {
-    t, addressOf, panelSite,
+    t, addressOf, panelSite, toolLine,
     /** Progress of a download; unpacking follows it and reports nothing. */
     stage(key) { const percent = store.progress[key] ?? 0; return percent < 100 ? `${percent}%` : t('rozpakowywanie'); },
     /** What serves a site: PHP with its version or a server of the project. */
@@ -499,6 +521,40 @@ const ComposerBox = {
     <log-view channel="composer"/></div>`,
 };
 
+/** Version of Node.js or Python used by one site. */
+const ToolField = {
+  mixins: [common], props: ['site', 'tool'],
+  computed: {
+    name() { return TOOLS[this.tool].name; },
+    first() { return TOOLS[this.tool].first; },
+    choice() { return this.site.tools[this.tool]; },
+    own() { return this.site[this.tool]; },
+    busy() { return store.busy[this.tool]; },
+    versions() { return [...new Set(store.state.common.runtimes.filter((r) => r.component === this.tool).map((r) => toolLine(this.tool, r.version)))]; },
+    missing() { return t`Projekt wymaga ${this.name} ${this.choice.missing}, ale tej wersji nie ma.`; },
+    offer() { return t`pobierz wersję ${this.first}`; },
+    info() {
+      const { source, version, file, environment } = this.choice;
+      if (environment) return t`Projekt ma środowisko .venv z wersją ${environment} i to ona jest używana.`;
+      if (source === 'project') return t`Używana: ${version}, z pliku ${file}.`;
+      if (source === 'default') return t`Używana: ${version}, domyślna.`;
+      return source === 'system' ? t('Używana jest wersja z Windows.') : t`Używana: ${version}.`;
+    },
+  },
+  methods: {
+    set(version) { if (version !== this.own) return act(this.tool, 'setTool', { domain: this.site.domain, tool: this.tool, version }, t`Zmieniono wersję ${this.name}.`); },
+    /** A version downloaded from here is meant for this site. */
+    async install(version, select) { if (await act(this.tool, 'install', { component: this.tool, version }, t`Pobrano ${this.name}.`) && select) await this.set(version); },
+  },
+  template: `
+  <div class="field"><span>{{ name }}</span>
+    <div class="chips"><button class="chip" :class="{ on: !own }" :disabled="busy" @click="set('')">automatycznie</button><button class="chip" :class="{ on: own === 'system' }" :disabled="busy" @click="set('system')">z Windows</button><button v-for="version in versions" :key="version" class="chip" :class="{ on: own && own !== 'system' && toolLine(tool, own) === version }" :disabled="busy" @click="set(version)">{{ version }}</button>
+      <button v-if="!versions.length && !choice.missing" class="chip" :disabled="busy" @click="install(first, true)">{{ busy ? stage(tool) : offer }}</button></div>
+    <div v-if="choice.missing" class="row wrap"><span class="grow">{{ missing }}</span><button class="btn sm main-btn" :disabled="busy" @click="install(choice.missing, false)"><span v-if="busy" class="spin"></span><icon v-else name="down"/>{{ busy ? stage(tool) : t('Pobierz') }}</button></div>
+    <small class="sub">{{ info }}</small>
+    <small class="sub">Dotyczy serwera projektu, terminala i procesów w tle tej strony. Inne wersje pobierzesz w zakładce Wersje.</small></div>`,
+};
+
 /** Start command of a site with its own server, such as Node.js or Python. */
 const CommandBox = {
   components: { LogView }, mixins: [common],
@@ -507,11 +563,12 @@ const CommandBox = {
   watch: { site: { immediate: true, handler(now, before) { if (now.domain !== before?.domain) store.logs.npm = []; if (now.domain !== before?.domain || now.command !== before?.command || now.port !== before?.port) { this.command = now.command; this.port = now.port || ''; } } } },
   computed: {
     process() { return this.processes.find((item) => item.name === this.site.domain + '/server'); },
+    python() { return this.site.profile === 'python'; },
     changed() { return this.command !== this.site.command || (Number(this.port) || 0) !== this.site.port; },
   },
   methods: {
     save() { act('command', 'setCommand', { domain: this.site.domain, command: this.command, port: Number(this.port) || 0 }, 'Zapisano polecenie startowe.'); },
-    install() { store.logs.npm = []; act('npm', 'npmInstall', { domain: this.site.domain }, 'Zainstalowano pakiety projektu.'); },
+    install() { store.logs.npm = []; act('npm', this.python ? 'pipInstall' : 'npmInstall', { domain: this.site.domain }, 'Zainstalowano pakiety projektu.'); },
   },
   template: `
   <div class="field"><span>Serwer projektu</span>
@@ -519,8 +576,8 @@ const CommandBox = {
     <small class="sub">Vhostel pilnuje tego polecenia, a nginx przekazuje do niego ruch z domeny. Port podaje zmienna PORT, w poleceniu można użyć %PORT%. Wpisz własny tylko wtedy, gdy projekt ma go na stałe.</small>
     <div v-if="process" class="row wrap"><span class="dot" :class="process.state"></span><span class="grow">{{ stateName(process.state) }}<template v-if="process.error">: {{ process.error }}</template></span>
       <button class="btn sm" :disabled="store.busy['control' + process.name]" @click="act('control' + process.name, 'control', { action: 'restart', name: process.name })"><icon name="refresh"/>Uruchom ponownie</button></div>
-    <div v-if="site.npm" class="row wrap"><button class="btn sm" :class="{ 'main-btn': site.packages }" :disabled="store.busy.npm" @click="install"><span v-if="store.busy.npm" class="spin"></span><icon v-else name="down"/>Zainstaluj pakiety npm</button></div>
-    <log-view v-if="site.npm" channel="npm"/></div>`,
+    <div v-if="site.npm || python" class="row wrap"><button class="btn sm" :class="{ 'main-btn': site.packages }" :disabled="store.busy.npm" @click="install"><span v-if="store.busy.npm" class="spin"></span><icon v-else name="down"/>{{ python ? 'Zainstaluj pakiety z requirements.txt' : 'Zainstaluj pakiety npm' }}</button></div>
+    <log-view v-if="site.npm || python" channel="npm"/></div>`,
 };
 
 /** Switches between the ways of adding a site. */
@@ -691,6 +748,7 @@ const UpdateCard = {
         <button class="btn sm main-btn" :disabled="store.busy.program" @click="self"><span v-if="store.busy.program" class="spin"></span>{{ store.busy.program ? (store.progress.program ?? 0) + '%' : 'Zainstaluj' }}</button></div>
       <div v-for="item in items" :key="key(item)" class="item"><div class="grow"><b>{{ item.name }}</b><div class="sub mono">{{ item.installed }} → {{ item.available }}</div><div v-if="item.users" class="sub ell">Używa: {{ item.users }}</div></div>
         <button class="btn sm" :disabled="store.busy[key(item)]" @click="apply(item)"><span v-if="store.busy[key(item)]" class="spin"></span>{{ store.busy[key(item)] ? stage(key(item)) : 'Aktualizuj' }}</button></div></div>
+    <div v-if="report?.programFailure" class="sub sel" style="margin-top:8px">Nie sprawdzono: Vhostel: {{ report.programFailure }}</div>
     <div v-for="text in report?.failures" :key="text" class="sub sel" style="margin-top:8px">Nie sprawdzono: {{ text }}</div></div>`,
 };
 
@@ -957,21 +1015,13 @@ const AgentPage = {
 };
 
 const SitesPage = {
-  components: { DocrootField, ServerField, SiteData, ComposerBox, CommandBox }, mixins: [common],
+  components: { DocrootField, ServerField, SiteData, ComposerBox, CommandBox, ToolField }, mixins: [common],
   data: () => ({ search: '', part: 'ini', tab: store.tab, text: '', saved: '', effective: null, removing: false }),
   computed: {
     shown() { return this.sites.filter((site) => (site.domain + site.path).toLowerCase().includes(this.search.toLowerCase())); },
     current() { return this.sites.find((site) => site.domain === store.site) ?? this.sites[0]; },
     shared() { const share = store.state.common.snapshot?.share; return share?.domain === this.current.domain && share; },
     inHosts() { return !store.state.missingHosts.includes(this.current.domain); },
-    nodes() { return [...new Set(store.state.common.runtimes.filter((r) => r.component === 'node').map((r) => r.version.split('.')[0]))]; },
-    nodeMissing() { return t`Projekt wymaga Node.js ${this.current.nodeChoice.missing}, ale tej wersji nie ma.`; },
-    nodeInfo() {
-      const { source, version, file } = this.current.nodeChoice;
-      if (source === 'project') return t`Używana: ${version}, z pliku ${file}.`;
-      if (source === 'default') return t`Używana: ${version}, domyślna.`;
-      return source === 'system' ? t('Używana jest wersja z Windows.') : t`Używana: ${version}.`;
-    },
     active() { return this.current.php || (store.state.defaultPhp || ''); },
     missingPhp() { const wanted = this.current.php; return wanted && !this.php.some((r) => r.version === wanted || r.version.startsWith(wanted + '.')); },
   },
@@ -989,7 +1039,6 @@ const SitesPage = {
     setServer(server) { act('server', 'setServer', { domain: this.current.domain, server }, t`${this.current.domain} używa teraz serwera ${server}.`); },
     setPhp(version) { if (version !== this.active) act('php', 'setPhp', { domain: this.current.domain, version }, t`${this.current.domain} używa PHP ${version}.`); },
     setDocroot(docroot) { act('docroot', 'setDocroot', { domain: this.current.domain, docroot }, 'Zmieniono root folder.'); },
-    setNode(version) { if (version !== this.current.node) act('node', 'setNode', { domain: this.current.domain, version }, 'Zmieniono wersję Node.js.'); },
     flag(key, value) { act(key, 'setFlag', { domain: this.current.domain, key, value }); },
     async open(part) { this.part = part; this.text = this.saved = await host.call(part === 'ini' ? 'siteIni' : 'siteText', { domain: this.current.domain }); },
     async save() { if (await act('save', this.part === 'ini' ? 'saveSiteIni' : 'saveSite', { domain: this.current.domain, text: this.text }, 'Zapisano ustawienia.')) this.saved = this.text; },
@@ -997,9 +1046,9 @@ const SitesPage = {
   },
   template: `
   <div class="page">
-    <div class="head"><div><h1>Strony</h1><p class="sub">Każda ma własną wersję PHP lub Node.js i własne ustawienia.</p></div>
+    <div class="head"><div><h1>Strony</h1><p class="sub">Każda ma własną wersję PHP, Node.js lub Pythona i własne ustawienia.</p></div>
       <button class="btn main-btn" @click="store.adding = 'project'" :disabled="!php.length"><icon name="plus"/>Dodaj stronę</button></div>
-    <div v-if="!sites.length" class="card empty"><icon name="globe"/><h2>Dodaj pierwszą stronę</h2><p class="sub">Wystarczy wskazać katalog. Vhostel rozpozna WordPressa, Joomlę, Laravela i Symfony oraz projekty Node.js.</p></div>
+    <div v-if="!sites.length" class="card empty"><icon name="globe"/><h2>Dodaj pierwszą stronę</h2><p class="sub">Wystarczy wskazać katalog. Vhostel rozpozna WordPressa, Joomlę, Laravela i Symfony oraz projekty Node.js i Python.</p></div>
     <div v-else class="split">
       <div class="card site-list">
         <input class="input" v-model="search" placeholder="Szukaj strony" aria-label="Szukaj strony" style="margin-bottom:6px">
@@ -1018,6 +1067,7 @@ const SitesPage = {
           <button class="btn main-btn" :disabled="!live(current.domain)" @click="openSite(current)"><icon name="open"/>Otwórz</button>
         </div>
         <div v-if="problem(current.domain)" class="notice bad"><icon name="warn"/><span class="grow sel">{{ problem(current.domain) }}</span></div>
+        <div v-if="current.withoutIndex" class="notice warn"><icon name="warn"/><div class="grow"><b>Brakuje strony startowej</b><div class="sub">W root folderze nie ma pliku index.html ani index.php, więc przeglądarka pokaże błąd 403.<template v-if="current.withoutIndex.length"> Są za to: <span class="mono sel">{{ current.withoutIndex.join(', ') }}</span>. Zmień nazwę właściwego pliku na index.</template></div></div><button class="btn sm" @click="act('dir', 'openFolder', { domain: current.domain })"><icon name="folder"/>Otwórz katalog</button></div>
         <div v-if="shared" class="notice warn"><icon name="globe"/><span class="grow">Strona jest dostępna w internecie: <b class="mono sel">{{ shared.url }}</b></span><button class="btn sm" @click="store.sharing = current.domain">Pokaż</button></div>
         <div v-if="missingPhp" class="notice warn"><icon name="down"/><span class="grow">Ta strona używa PHP {{ current.php }}, którego nie ma na tym komputerze.</span>
           <button class="btn sm" :disabled="store.busy['php' + current.php]" @click="act('php' + current.php, 'install', { component: 'php', version: current.php }, 'Pobrano PHP ' + current.php + '.')"><span v-if="store.busy['php' + current.php]" class="spin"></span>Pobierz PHP {{ current.php }}</button></div>
@@ -1031,12 +1081,8 @@ const SitesPage = {
             <div class="chips"><button v-for="version in lines" class="chip" :class="{ on: active === version || line(active || '0.0') === version }" :disabled="store.busy.php" @click="setPhp(version)">{{ version }}</button></div>
             <span v-if="!active">Używana jest domyślna: {{ live(current.domain)?.php ?? php[0]?.version }}</span>
             <div class="row wrap"><button class="btn sm" :disabled="!live(current.domain)" @click="store.upgrading = { kind: 'site', name: current.domain }"><icon name="refresh"/>Przejdź na nowszą, krok po kroku</button></div></div>
-          <div class="field"><span>Node.js</span>
-            <div class="chips"><button class="chip" :class="{ on: !current.node }" :disabled="store.busy.node" @click="setNode('')">automatycznie</button><button class="chip" :class="{ on: current.node === 'system' }" :disabled="store.busy.node" @click="setNode('system')">z Windows</button><button v-for="version in nodes" :key="version" class="chip" :class="{ on: current.node.split('.')[0] === version }" :disabled="store.busy.node" @click="setNode(version)">{{ version }}</button>
-              <button v-if="!nodes.length && !current.nodeChoice.missing" class="chip" :disabled="store.busy.node" @click="act('node', 'install', { component: 'node', version: '24' }, 'Pobrano Node.js.')">{{ store.busy.node ? stage('node') : t('pobierz wersję 24') }}</button></div>
-            <div v-if="current.nodeChoice.missing" class="row wrap"><span class="grow">{{ nodeMissing }}</span><button class="btn sm main-btn" :disabled="store.busy.node" @click="act('node', 'install', { component: 'node', version: current.nodeChoice.missing }, 'Pobrano Node.js.')"><span v-if="store.busy.node" class="spin"></span><icon v-else name="down"/>{{ store.busy.node ? stage('node') : t('Pobierz') }}</button></div>
-            <small class="sub">{{ nodeInfo }}</small>
-            <small class="sub">Dotyczy serwera projektu, terminala i procesów w tle tej strony. Inne wersje pobierzesz w zakładce Wersje.</small></div>
+          <tool-field v-if="current.profile === 'python' || current.python" :site="current" tool="python"/>
+          <tool-field v-if="current.profile !== 'python'" :site="current" tool="node"/>
           <composer-box v-if="current.composer" :site="current"/>
           <div class="field"><span>Katalog strony</span>
             <div class="row"><input class="input mono" :value="current.path" readonly aria-label="Katalog strony"><button class="btn" :disabled="store.busy.path" @click="act('path', 'pickPath', { domain: current.domain })"><icon name="folder"/>Zmień</button></div>
@@ -1076,45 +1122,49 @@ const SitesPage = {
   </div>`,
 };
 
-/** Node.js lines kept side by side, with the default one for sites without their own choice. */
-const NodeCard = {
-  mixins: [common],
+/** Lines of Node.js or Python kept side by side, with the default one for sites without their own choice. */
+const ToolCard = {
+  mixins: [common], props: ['tool'],
   data: () => ({ offers: [], loading: true, failed: '', all: false }),
   computed: {
-    installed() { return store.state.common.runtimes.filter((r) => r.component === 'node'); },
-    majors() { return [...new Set(this.installed.map((r) => r.version.split('.')[0]))]; },
+    name() { return TOOLS[this.tool].name; },
+    hint() { return TOOLS[this.tool].hint; },
+    standard() { return store.state.defaults[this.tool]; },
+    removeLabel() { return t`Usuń ${this.name}`; },
+    installed() { return store.state.common.runtimes.filter((r) => r.component === this.tool); },
+    majors() { return [...new Set(this.installed.map((r) => toolLine(this.tool, r.version)))]; },
     rows() {
-      const known = this.offers.map((item) => ({ ...item, have: this.installed.filter((r) => r.version.split('.')[0] === item.line) }));
-      const other = this.majors.filter((id) => !this.offers.some((item) => item.line === id)).map((id) => ({ line: id, version: '', lts: false, have: this.installed.filter((r) => r.version.split('.')[0] === id) }));
+      const known = this.offers.map((item) => ({ ...item, have: this.installed.filter((r) => toolLine(this.tool, r.version) === item.line) }));
+      const other = this.majors.filter((id) => !this.offers.some((item) => item.line === id)).map((id) => ({ line: id, version: '', lts: false, have: this.installed.filter((r) => toolLine(this.tool, r.version) === id) }));
       return [...known, ...other];
     },
-    shown() { let recent = 0; return this.rows.filter((row, index) => this.all || row.have.length || index === 0 || (row.lts && recent++ < 3)); },
+    shown() { let recent = 0; return this.rows.filter((row, index) => this.all || row.have.length || index === 0 || ((row.lts || this.tool === 'python') && recent++ < 3)); },
   },
   async mounted() {
-    try { this.offers = await host.call('nodeLines'); } catch (error) { this.failed = error.message; }
+    try { this.offers = await host.call('toolLines', { tool: this.tool }); } catch (error) { this.failed = error.message; }
     this.loading = false;
   },
   methods: {
-    async install(version) { await act('node' + version, 'install', { component: 'node', version }, t`Zainstalowano ${'Node.js'} ${version}.`); delete store.progress['node' + version]; },
+    async install(version) { await act(this.tool + version, 'install', { component: this.tool, version }, t`Zainstalowano ${this.name} ${version}.`); delete store.progress[this.tool + version]; },
     remove(runtime) { act(runtime.store, 'uninstall', { store: runtime.store }, runtime.linked ? 'Odłączono wersję. Jej katalog pozostał.' : 'Usunięto wersję.'); },
-    setDefault(version) { act('defaultNode', 'setDefaultNode', { version }, 'Zmieniono domyślną wersję Node.js.'); },
+    setDefault(version) { act('default' + this.tool, 'setDefaultTool', { tool: this.tool, version }, 'Zmieniono domyślną wersję.'); },
   },
   template: `
-  <div class="card"><h2>Node.js</h2><p class="sub">Każda strona może mieć inną wersję, bez przełączania całego systemu. Plik .nvmrc w projekcie wybiera ją sam.</p>
-    <div v-if="majors.length" class="setting"><div><b>Domyślna wersja Node.js</b><span class="sub">Dla stron bez własnej wersji i bez pliku .nvmrc.</span></div>
-      <div class="chips"><button class="chip" :class="{ on: !store.state.defaultNode }" :disabled="store.busy.defaultNode" @click="setDefault('')">z Windows</button><button v-for="id in majors" :key="id" class="chip" :class="{ on: store.state.defaultNode.split('.')[0] === id }" :disabled="store.busy.defaultNode" @click="setDefault(id)">{{ id }}</button></div></div>
+  <div class="card"><h2>{{ name }}</h2><p class="sub">{{ t(hint) }}</p>
+    <div v-if="majors.length" class="setting"><div><b>Wersja domyślna</b><span class="sub">Dla stron, które nie wybierają własnej.</span></div>
+      <div class="chips"><button class="chip" :class="{ on: !standard }" :disabled="store.busy['default' + tool]" @click="setDefault('')">z Windows</button><button v-for="id in majors" :key="id" class="chip" :class="{ on: (standard && toolLine(tool, standard)) === id }" :disabled="store.busy['default' + tool]" @click="setDefault(id)">{{ id }}</button></div></div>
     <div v-if="failed" class="notice bad"><icon name="warn"/><span class="grow sel">{{ failed }}</span></div>
     <div class="list" style="margin-top:8px"><template v-for="row in shown" :key="row.line">
       <div v-for="runtime in row.have" :key="runtime.store" class="item"><span class="mono grow">{{ runtime.version }}</span><span v-if="row.lts" class="badge">LTS</span><span class="badge ok">gotowa</span>
-        <button class="btn icon ghost sm bad" :aria-label="'Usuń Node.js ' + runtime.version" title="Usuń" @click="remove(runtime)"><icon name="trash" style="width:15px;height:15px"/></button></div>
+        <button class="btn icon ghost sm bad" :aria-label="removeLabel + ' ' + runtime.version" title="Usuń" @click="remove(runtime)"><icon name="trash" style="width:15px;height:15px"/></button></div>
       <div v-if="row.version && !row.have.some((r) => r.version === row.version)" class="item"><span class="mono grow">{{ row.version }}</span><span v-if="row.lts" class="badge">LTS</span>
-        <button class="btn sm" :disabled="store.busy['node' + row.version]" @click="install(row.version)"><template v-if="store.busy['node' + row.version]"><span class="spin"></span>{{ stage('node' + row.version) }}</template><template v-else><icon name="down"/>Pobierz</template></button></div></template>
+        <button class="btn sm" :disabled="store.busy[tool + row.version]" @click="install(row.version)"><template v-if="store.busy[tool + row.version]"><span class="spin"></span>{{ stage(tool + row.version) }}</template><template v-else><icon name="down"/>Pobierz</template></button></div></template>
       <div v-if="loading" class="item"><span class="spin"></span><span class="sub">Sprawdzam oficjalną listę</span></div></div>
     <button v-if="!all && shown.length < rows.length" class="btn sm ghost" @click="all = true">Pokaż starsze wersje</button></div>`,
 };
 
 const VersionsPage = {
-  components: { UpdateCard, NodeCard }, mixins: [common],
+  components: { UpdateCard, ToolCard }, mixins: [common],
   data: () => ({ offers: [], nginxOffers: [], loading: true, failed: '' }),
   computed: {
     cards() {
@@ -1168,7 +1218,8 @@ const VersionsPage = {
     <div class="card"><h2>Composer</h2><p class="sub">Instalator pakietów PHP, część Vhostela. Pobiera się razem z PHP z getcomposer.org.</p><div class="list" style="margin-top:8px">
       <div v-for="version in store.state.common.composer" :key="version" class="item"><span class="mono grow">{{ version }}</span><span class="badge ok">gotowa</span></div>
       <div v-if="!store.state.common.composer.length" class="item"><span class="grow sub">Nie jest jeszcze pobrany.</span><button class="btn sm" :disabled="store.busy.composerTool || !php.length" @click="act('composerTool', 'installComposer', {}, 'Pobrano Composera.')"><span v-if="store.busy.composerTool" class="spin"></span><icon v-else name="down"/>Pobierz</button></div></div></div>
-    <node-card/>
+    <tool-card tool="node"/>
+    <tool-card tool="python"/>
     <div class="card"><h2>nginx</h2><div class="list" style="margin-top:8px">
       <div v-for="runtime in nginx" class="item"><span class="mono grow">{{ runtime.version }}</span><span class="badge ok">gotowa</span></div>
       <div v-if="nginxOffers[0] && !nginx.some((r) => r.version === nginxOffers[0])" class="item"><span class="mono grow">{{ nginxOffers[0] }}</span>
@@ -1228,7 +1279,7 @@ const ServicesPage = {
 
     <div><h2>Dodaj usługę</h2><p class="sub">Pliki pochodzą od producentów. Kilka wersji tej samej bazy działa obok siebie, każda z własnymi danymi.</p></div>
     <div class="grid versions">
-      <div v-for="component in store.state.common.components.filter((item) => item.id !== 'node')" :key="component.id" class="card version" :class="{ have: installed(component.id).length }">
+      <div v-for="component in store.state.common.components.filter((item) => !TOOLS[item.id])" :key="component.id" class="card version" :class="{ have: installed(component.id).length }">
         <div class="row"><span class="avatar"><icon :name="component.perLine ? 'db' : 'box'"/></span><b class="grow">{{ component.name }}</b><span v-if="installed(component.id).length" class="badge ok">jest</span></div>
         <p class="sub">{{ component.description }}</p>
         <div v-for="runtime in installed(component.id)" :key="runtime.store" class="row"><span class="mono grow">{{ runtime.version }}</span>
@@ -1328,8 +1379,43 @@ const LogsPage = {
 
 const LANGUAGES = [['pl', 'Polski'], ['en', 'English'], ['de', 'Deutsch']];
 
+/** Ports shared by all sites and additional ones of web panels. */
+const PortsCard = {
+  mixins: [common], emits: ['saved'],
+  data: () => ({ ports: { ...store.state.ports } }),
+  computed: {
+    changed() { return Object.keys(this.ports).some((key) => (Number(this.ports[key]) || 0) !== store.state.ports[key]); },
+    /** Ports in use differ from the chosen ones when another program occupies them. */
+    actual() {
+      const site = store.state.common.snapshot?.sites.find((item) => item.url);
+      if (!site) return '';
+      const url = new URL(site.url);
+      const wanted = store.state.ports[url.protocol === 'https:' ? 'https' : 'http'];
+      const used = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+      return used === wanted ? '' : t`Port ${wanted} jest zajęty przez inny program, więc strony działają teraz na ${used}.`;
+    },
+    panels() { return [['phpmyadmin', 'phpMyAdmin'], ['adminer', 'Adminer']]; },
+  },
+  watch: { 'store.state.ports'(now, before) { if (JSON.stringify(now) !== JSON.stringify(before)) this.ports = { ...now }; } },
+  methods: {
+    async save() {
+      const ports = Object.fromEntries(Object.entries(this.ports).map(([key, value]) => [key, Number(value) || 0]));
+      if (await act('ports', 'setPorts', ports, 'Zapisano porty.')) this.$emit('saved');
+    },
+  },
+  template: `
+  <form class="card grid" @submit.prevent="save"><div><h2>Porty</h2><p class="sub">Zmień je, gdy 80 i 443 potrzebuje Docker, IIS albo inny serwer, na przykład na 8080 i 8443. Numer pojawi się wtedy w adresach stron. Strony wystartują ponownie.</p></div>
+    <div v-if="actual" class="notice warn"><icon name="warn"/><span class="grow">{{ actual }}</span></div>
+    <div class="row wrap ports">
+      <label class="field"><span>HTTP</span><input class="input mono" type="number" min="1" max="65535" required v-model="ports.http"></label>
+      <label class="field"><span>HTTPS</span><input class="input mono" type="number" min="1" max="65535" required v-model="ports.https"></label>
+      <label v-for="[id, name] in panels" :key="id" class="field"><span>{{ name }}</span><input class="input mono" type="number" min="0" max="65535" v-model="ports[id]"></label>
+      <button class="btn main-btn" :disabled="!changed || store.busy.ports"><span v-if="store.busy.ports" class="spin"></span>Zapisz</button></div>
+    <small class="sub">phpMyAdmin i Adminer mogą mieć dodatkowo własny port, na przykład 8081: działają wtedy też pod adresem {{ store.state.address }}:8081, bez domeny. Zero go wyłącza. Port bazy lub Redisa zmienisz w jego ustawieniach, w zakładce Usługi.</small></form>`,
+};
+
 const SettingsPage = {
-  mixins: [common],
+  components: { PortsCard }, mixins: [common],
   data: () => ({ text: '', saved: '', LANGUAGES, language: document.documentElement.lang }),
   async mounted() { this.text = this.saved = await host.call('settingsText'); },
   computed: {
@@ -1344,6 +1430,7 @@ const SettingsPage = {
     async setDefaultPhp(version) { if (await act('defaultPhp', 'setDefaultPhp', { version }, t`Domyślna wersja PHP: ${version}.`)) this.text = this.saved = await host.call('settingsText'); },
     async setTld(tld) { if (tld !== store.state.tld && await act('tld', 'setTld', { tld }, t`Nowe strony dostaną końcówkę .${tld}.`)) this.text = this.saved = await host.call('settingsText'); },
     async setUpdateCheck(value) { if (await act('updateCheck', 'setUpdateCheck', { value })) this.text = this.saved = await host.call('settingsText'); },
+    async reload() { this.text = this.saved = await host.call('settingsText'); },
     setAuto(change) { act('auto', 'autostart', { ...this.auto, ...change }); },
     async save() { if (await act('settings', 'saveSettings', { text: this.text }, 'Zapisano ustawienia.')) this.saved = this.text; },
   },
@@ -1355,9 +1442,10 @@ const SettingsPage = {
       <div class="setting"><div><b>Uruchamiaj program z Windows</b><span class="sub">Ikona przy zegarze będzie gotowa od razu, a okno pozostanie schowane.</span></div><toggle label="Uruchamiaj program z Windows" :model-value="auto.tray" @update:model-value="setAuto({ tray: $event })"/></div>
       <div class="setting"><div><b>Katalog danych</b><span class="sub mono sel">{{ store.state.common.home }}</span></div><button class="btn sm" @click="act('dir', 'openFolder', { domain: '' })"><icon name="folder"/>Otwórz</button></div>
     </div>
-    <div class="card"><div class="setting"><div><b>Sprawdzaj aktualizacje</b><span class="sub">Raz dziennie pyta producentów o nowsze wersje. Nic nie instaluje się samo.</span></div><toggle label="Sprawdzaj aktualizacje" :model-value="store.state.updateCheck" @update:model-value="setUpdateCheck"/></div></div>
+    <div class="card"><div class="setting"><div><b>Sprawdzaj aktualizacje</b><span class="sub">Raz dziennie pyta producentów o nowsze wersje, a o Vhostela co godzinę. Nic nie instaluje się samo.</span></div><toggle label="Sprawdzaj aktualizacje" :model-value="store.state.updateCheck" @update:model-value="setUpdateCheck"/></div></div>
     <div v-if="lines.length" class="card"><div class="setting"><div><b>Domyślna wersja PHP</b><span class="sub">Dla stron, które nie mają własnej. Dodanie nowszej wersji jej nie zmienia.</span></div>
       <div class="chips"><button v-for="version in lines" :key="version" class="chip" :class="{ on: store.state.defaultPhp ? line(store.state.defaultPhp) === version : version === lines[0] }" :disabled="store.busy.defaultPhp" @click="setDefaultPhp(version)">{{ version }}</button></div></div></div>
+    <ports-card @saved="reload"/>
     <div class="card"><div class="setting"><div><b>Końcówka adresów</b><span class="sub">Dla nowych stron oraz phpMyAdmina i Adminera. Istniejące strony zachowują swoje adresy. Końcówki .local używają też drukarki i inne urządzenia w sieci, więc może działać wolniej.</span></div>
       <div class="chips"><button v-for="tld in store.state.tlds" :key="tld" class="chip" :class="{ on: store.state.tld === tld }" :disabled="store.busy.tld" @click="setTld(tld)">.{{ tld }}</button></div></div></div>
     <div class="card"><div class="setting"><div><b>Usypianie PHP</b><span class="sub">Po takim czasie bez ruchu na stronach PHP zwalnia pamięć, a przy następnym wejściu startuje sam. Zamknięcie okna programu nie ma na to wpływu.</span></div>
@@ -1395,7 +1483,7 @@ const AboutPage = {
   components: { ProgramNotice },
   mixins: [common],
   data: () => ({ info: null, tab: 'opis', LINKS, QUESTIONS, TABS: [['opis', 'Opis'], ['zmiany', 'Dziennik zmian'], ['pytania', 'Pytania'], ['autor', 'Autor'], ['wsparcie', 'Wsparcie'], ['licencje', 'Licencje']] }),
-  async mounted() { this.info = await host.call('about'); if (!store.updates) checkUpdates(false); },
+  async mounted() { this.info = await host.call('about'); checkUpdates(false); },
   computed: {
     releases() {
       return this.info.changelog.split(/^## /m).slice(1).map((part) => {
@@ -1414,13 +1502,14 @@ const AboutPage = {
     },
   },
   methods: {
+    checkProgram,
     visit(url) { act('visit', 'openSite', { url }); },
   },
   template: `
   <div class="page" v-if="info">
     <program-notice/>
-    <div class="card about-head"><img src="logo.svg" alt="" width="84" height="84"><div class="grow"><h1>Vhostel</h1><p class="sub">Wersja {{ info.version }}{{ store.updates && !store.updates.program ? t(' (najnowsza)') : '' }}, autor: <button class="link" @click="visit(LINKS.site)">Beziworld</button></p></div>
-      <div class="row"><button class="btn" @click="visit(LINKS.releases)"><icon name="down"/>Wydania</button><button class="btn" @click="tab = 'wsparcie'"><icon name="heart"/>Wesprzyj</button><button class="btn" @click="visit(LINKS.issues)"><icon name="warn"/>Zgłoś problem</button></div></div>
+    <div class="card about-head"><img src="logo.svg" alt="" width="84" height="84"><div class="grow"><h1>Vhostel</h1><p class="sub">Wersja {{ info.version }}{{ store.updates && !store.updates.program && !store.updates.programFailure ? t(' (najnowsza)') : '' }}, autor: <button class="link" @click="visit(LINKS.site)">Beziworld</button></p></div>
+      <div class="row wrap"><button class="btn main-btn" :disabled="store.busy.check" @click="checkProgram"><span v-if="store.busy.check" class="spin"></span><icon v-else name="refresh"/>Sprawdź aktualizacje</button><button class="btn" @click="visit(LINKS.releases)"><icon name="down"/>Wydania</button><button class="btn" @click="tab = 'wsparcie'"><icon name="heart"/>Wesprzyj</button><button class="btn" @click="visit(LINKS.issues)"><icon name="warn"/>Zgłoś problem</button></div></div>
     <div class="tabs" role="tablist"><button v-for="[id, name] in TABS" :key="id" role="tab" :aria-selected="tab === id" :class="{ on: tab === id }" @click="tab = id">{{ t(name) }}</button></div>
     <div class="about">
       <div class="card prose sel" role="tabpanel">
@@ -1428,7 +1517,7 @@ const AboutPage = {
           <h2>Lokalny serwer WWW gotowy bez konfigurowania</h2>
           <p>Wskazujesz katalog projektu, a Vhostel daje mu adres, HTTPS i wybraną wersję PHP. WordPress, Joomla, Laravel i dowolna inna aplikacja PHP działają obok siebie, każda z własnymi ustawieniami.</p>
           <h3>Co zawiera</h3>
-          <ul><li>PHP od 5.6 do 8.6, wiele wersji jednocześnie</li><li>MariaDB, MySQL, PostgreSQL, MongoDB i Redis</li><li>ponad 40 gotowych aplikacji, np. WordPress, Drupal, PrestaShop i Laravel</li><li>phpMyAdmin i Adminer</li><li>Mailpit, czyli lokalną skrzynkę na pocztę wysyłaną ze stron</li><li>nadzór nad procesami w tle i autostart z Windows</li></ul>
+          <ul><li>PHP od 5.6 do 8.6, wiele wersji jednocześnie</li><li>Node.js i Python, w wersji wybranej dla każdej strony</li><li>MariaDB, MySQL, PostgreSQL, MongoDB i Redis</li><li>ponad 40 gotowych aplikacji, np. WordPress, Drupal, PrestaShop i Laravel</li><li>phpMyAdmin i Adminer</li><li>Mailpit, czyli lokalną skrzynkę na pocztę wysyłaną ze stron</li><li>nadzór nad procesami w tle i autostart z Windows</li></ul>
           <h3>Jak działa</h3>
           <p>Strony, bazy i ustawienia pozostają na tym komputerze. Program łączy się z internetem, gdy coś pobierasz lub udostępniasz stronę, a raz dziennie pyta producentów o nowsze wersje. To sprawdzanie można wyłączyć w Ustawieniach.</p>
         </template>
@@ -1523,7 +1612,7 @@ const AddDialog = {
     <div v-else-if="step === 1 && isApp" class="grid">
       <label class="field"><span>Polecenie startowe</span><input class="input mono" v-model.trim="command" spellcheck="false" :placeholder="profile === 'node' ? 'npm run dev' : 'python manage.py runserver 127.0.0.1:%PORT%'"><small class="sub">Uruchamia serwer projektu. Port wybiera Vhostel i podaje go w zmiennej PORT, w poleceniu można użyć %PORT%.</small></label>
       <small v-if="profile === 'node'" class="sub">Wersję Node.js wybiera plik .nvmrc albo ustawienia strony. Brakujące pakiety npm zainstalujesz po dodaniu strony.</small>
-      <small v-else class="sub">Python musi być zainstalowany w Windows albo w katalogu .venv projektu. Vhostel go nie pobiera.</small></div>
+      <small v-else class="sub">Wersję Pythona pobierzesz i wybierzesz po dodaniu strony, w jej ustawieniach. Tam też zainstalujesz pakiety z requirements.txt.</small></div>
 
     <div v-else-if="step === 1" class="grid">
       <server-field v-model="server" :recommended="recommended"/>
@@ -1693,11 +1782,11 @@ const Root = {
       window.addEventListener('focus', renew);
       const check = () => { if (store.state?.updateCheck) checkUpdates(false); };
       check();
-      checks = setInterval(check, 6 * 3600 * 1000);
+      checks = setInterval(check, 3600 * 1000);
     });
     onUnmounted(() => { clearTimeout(timer); clearInterval(checks); });
     const updates = computed(() => (store.updates?.components.length ?? 0) + (store.updates?.program ? 1 : 0));
-    return { store, PAGES, position, failure, updates };
+    return { store, PAGES, position, failure, updates, checkProgram };
   },
   template: `
   <div class="shell">
@@ -1708,6 +1797,9 @@ const Root = {
         <button v-for="[id, name, icon] in PAGES" :key="id" :class="{ on: store.page === id }" @click="store.page = id"><icon :name="icon"/>{{ t(name) }}<span v-if="id === 'sites' && store.ready" class="count">{{ store.state.sites.length }}</span><span v-if="id === 'versions' && updates" class="count" title="Dostępne aktualizacje">{{ updates }}</span></button></nav>
       <div class="side-foot">
         <span v-if="store.ready" class="badge" :class="{ ok: store.state.common.running }" style="justify-self:start"><span class="dot" :class="{ running: store.state.common.running }"></span>{{ store.state.common.running ? 'Działa' : 'Zatrzymany' }}</span>
+        <div v-if="store.ready" class="side-version"><span>Vhostel {{ store.state.common.version }}</span>
+          <button v-if="store.updates?.program" class="btn sm main-btn" :disabled="store.busy.program" title="Zainstaluj" @click="act('program', 'updateProgram')"><span v-if="store.busy.program" class="spin"></span><icon v-else name="down"/>{{ store.busy.program ? (store.progress.program ?? 0) + '%' : store.updates.program.version }}</button>
+          <button v-else class="btn icon ghost sm" :disabled="store.busy.check" title="Sprawdź aktualizacje" aria-label="Sprawdź aktualizacje" @click="checkProgram"><span v-if="store.busy.check" class="spin"></span><icon v-else name="refresh"/></button></div>
         <div class="seg"><button :class="{ on: store.theme === 'dark' }" @click="store.theme = 'dark'">Ciemny</button><button :class="{ on: store.theme === 'light' }" @click="store.theme = 'light'">Jasny</button></div></div>
     </aside>
     <main class="main">
@@ -1731,8 +1823,15 @@ const Root = {
   texts = dictionary;
   document.documentElement.lang = language;
   sessionStorage.removeItem('page');
-  [Root, ...Object.values(Root.components), ServiceRow, ServiceList, DocrootField, ServerField, SiteData, LogView, BackupList, SourceSwitch, UpdateCard, Toggle].forEach((component) => { component.template = localize(component.template); });
+  const translated = new Set();
+  const translate = (component) => {
+    if (translated.has(component)) return;
+    translated.add(component);
+    if (component.template) component.template = localize(component.template);
+    Object.values(component.components ?? {}).forEach(translate);
+  };
+  [Root, ServiceRow, ServiceList, Toggle].forEach(translate);
   const app = createApp(Root);
-  Object.assign(app.config.globalProperties, { store, act, line, t });
+  Object.assign(app.config.globalProperties, { store, act, line, t, TOOLS });
   app.component('icon', Icon).component('toggle', Toggle).mount('#app');
 })();
