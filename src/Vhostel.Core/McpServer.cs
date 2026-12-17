@@ -193,6 +193,7 @@ public sealed class McpServer(Home home, string commandLineTool)
         new("list_apps", ReadOnly, "Lists applications that can be installed with install_app: CMS, shops, forums, wikis, tools and frameworks.", [],
             _ => Value(home.LoadApps().Values.Select(app => new { app.Id, app.Name, app.Category, minimumPhp = app.Php, app.Database, composerPackage = app.Package }))),
         new("list_backups", ReadOnly, "Lists stored copies of a database, newest first.", [Service, Name], a => Value(Backups.List(home, Text(a, "service"), Text(a, "name")))),
+        new("list_docker_containers", ReadOnly, "Lists running Docker containers with their published ports; a target can be passed to set_proxy_site.", [], _ => Value(Docker.Status(home))),
         new("diagnose", ReadOnly, "Checks ports, PHP versions, Windows packages, domain names, certificates and disk space.", [], async _ => await Diagnostics.RunAsync(home)),
         new("check_updates", ReadOnly, "Compares installed versions with those offered by their vendors. Nothing is installed.", [], async _ => await new Updates(home, commandLineTool).CheckAsync(true)),
         new("upgrade_paths", ReadOnly, "Lists newer release lines for a site (PHP) or a database service, with the intermediate steps.", [Kind, Target], async a =>
@@ -217,6 +218,20 @@ public sealed class McpServer(Home home, string commandLineTool)
             {
                 var plan = _operations.AddSite(Text(a, "path"), Nullable(a, "domain"), Nullable(a, "php"), null, Nullable(a, "docroot"), Text(a, "server"), Text(a, "command"));
                 return new { plan.Site.Domain, plan.Site.Profile, plan.Site.Docroot, plan.Site.Server, plan.Site.Command, php = plan.Pool.Php.Version, reload = await ReloadAsync() };
+            }),
+        new("set_proxy_site", Manage, "Gives a domain with HTTPS to a server that already runs, such as a Docker container or a Kubernetes service. Creates the site or changes the target of an existing one.",
+            [new("domain", "Domain, for example shop.test"), new("target", "Port or address without a path, for example 3000 or http://127.0.0.1:3000")], async a =>
+            {
+                if (File.Exists(home.SiteFile(Validation.Domain(Text(a, "domain")))))
+                {
+                    _operations.SetProxy(Text(a, "domain"), Text(a, "target"));
+                }
+                else
+                {
+                    _operations.AddProxy(Text(a, "domain"), Text(a, "target"));
+                }
+
+                return await ReloadAsync();
             }),
         new("save_site_config", Manage, "Replaces the YAML settings of a site after validation: server, command, port, php, docroot, extensions, env, ini, nginx, apache, processes, https, enabled, isolate, autostart. Read the current content first.",
             [Domain, new("yaml", "Complete new content")], async a =>
@@ -393,7 +408,7 @@ public sealed class McpServer(Home home, string commandLineTool)
             running = snapshot is not null,
             sites = sites.Select(site => new
             {
-                site.Domain, site.Path, site.Docroot, site.Profile, site.Server, site.Php, site.Enabled, site.Isolate, site.DatabaseServer, site.Database,
+                site.Domain, site.Path, site.Proxy, site.Docroot, site.Profile, site.Server, site.Php, site.Enabled, site.Isolate, site.DatabaseServer, site.Database,
                 url = snapshot?.Sites.FirstOrDefault(item => item.Domain == site.Domain)?.Url,
                 directUrl = snapshot?.Sites.FirstOrDefault(item => item.Domain == site.Domain)?.DirectUrl,
             }),

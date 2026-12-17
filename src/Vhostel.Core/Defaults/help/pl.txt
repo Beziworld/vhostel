@@ -11,6 +11,8 @@ Strony
   vhostel site add <katalog> [--domain sklep.test] [--php 8.5] [--profile wordpress] [--docroot public] [--server apache|nginx+apache]
   vhostel site add <katalog> --command "npm run dev"   strona z własnym serwerem (Node.js, Python); port podaje zmienna PORT
   vhostel site command <domena> "npm start"   zmiana polecenia startowego
+  vhostel site proxy <domena> <adres>   domena i HTTPS dla działającego programu lub kontenera, np. 3000
+  vhostel docker                   działające kontenery i ich adresy
   vhostel site php <domena> 7.4    zmiana wersji PHP
   vhostel site path <domena> D:\sklep   zmiana katalogu strony
   vhostel site docroot <domena> public   root folder widoczny w przeglądarce ("." to katalog strony)
@@ -79,6 +81,7 @@ System
   vhostel ports <http> <https>     porty wszystkich stron, np. 8080 8443
   vhostel ports phpmyadmin|adminer <port>
                                    osobny port panelu, 0 go wyłącza
+  vhostel logs clear [nazwa]       czyści jeden dziennik, np. nginx-error.log, albo wszystkie
   vhostel dns on|off               lokalny DNS zamiast pliku hosts (jedna zgoda administratora)
   vhostel defender on|off          wyłączenie katalogów Vhostela i stron ze skanowania
   vhostel trust | untrust          zaufanie lokalnym certyfikatom HTTPS

@@ -129,7 +129,7 @@ public sealed class Operations(Home home)
         bool Needs(string specification) => RuntimeStore.Matches(runtime.Version, specification) && !others.Any(other => RuntimeStore.Matches(other.Version, specification));
 
         var user = runtime.Id == "php"
-            ? home.LoadSites().FirstOrDefault(site => (site.Php == "" ? home.LoadSettings().Php : site.Php) is not "" and var wanted && Needs(wanted))?.Domain
+            ? home.LoadSites().FirstOrDefault(site => !site.UsesProxy && (site.Php == "" ? home.LoadSettings().Php : site.Php) is not "" and var wanted && Needs(wanted))?.Domain
             : runtime.Id == ApacheConfig.Server && others.Count == 0 ? home.LoadSites().FirstOrDefault(site => site.UsesApache)?.Domain
             : runtime.Id is NodeVersions.Id or PythonVersions.Id ? ToolUsers(runtime.Id).FirstOrDefault(item => Needs(item.Version)).Name
             : home.LoadServices().FirstOrDefault(service => service.Component == runtime.Id && Needs(DataFiles.Specification(home, home.LoadRecipes()[service.Component], service)))?.Name;
@@ -277,6 +277,30 @@ public sealed class Operations(Home home)
     {
         var file = ExistingSite(domain);
         SaveSite(domain, Home.SetScalar(Home.SetScalar(File.ReadAllText(file), "port", port.ToString()), "command", command.Trim()));
+    }
+
+    /** <summary>Adds a site that forwards traffic to a server that is already running.</summary> */
+    public SiteConfig AddProxy(string domain, string address)
+    {
+        var site = new SiteConfig { Domain = domain.Trim().ToLowerInvariant(), Proxy = ProxyTarget.Parse(address).ToString() };
+        Validation.Site(site, "nowa strona");
+        ProxyTarget.Parse(address).Verify(home.LoadSettings(), site);
+        home.CreateSite(site);
+        return site;
+    }
+
+    public void SetProxy(string domain, string address)
+    {
+        var file = ExistingSite(domain);
+        var site = home.LoadSites().First(item => item.Domain == domain);
+        if (!site.UsesProxy)
+        {
+            throw new VhostelException($"Strona {domain} ma własny katalog. Dla adresu docelowego dodaj nową stronę.");
+        }
+
+        var target = ProxyTarget.Parse(address);
+        target.Verify(home.LoadSettings(), site);
+        SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "proxy", target.ToString()));
     }
 
     /** <summary>Remembers which database belongs to a site; the application itself is not changed.</summary> */
@@ -514,7 +538,7 @@ public sealed class Operations(Home home)
         var store = new RuntimeStore(home);
         var isPython = id == PythonVersions.Id;
         var users = new List<(string Name, string Version)>();
-        foreach (var site in home.LoadSites())
+        foreach (var site in home.LoadSites().Where(site => !site.UsesProxy))
         {
             var own = isPython ? site.Python : site.Node;
             users.Add((site.Domain, own is not "" and not NodeVersions.System ? own : (isPython ? PythonVersions.Choose(settings, store, site) : NodeVersions.Choose(settings, store, site)).Specification));

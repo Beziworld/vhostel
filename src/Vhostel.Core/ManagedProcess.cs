@@ -418,7 +418,7 @@ public sealed class ManagedProcess : IAsyncDisposable
 /** <summary>Append-only log with a single rotated predecessor.</summary> */
 public sealed class LogFile(string path) : IDisposable
 {
-    private const long MaxBytes = 10 * 1024 * 1024;
+    public const long MaxBytes = 10 * 1024 * 1024;
     private readonly Lock _lock = new();
     private StreamWriter? _writer;
     private bool _disposed;
@@ -480,6 +480,13 @@ public sealed class LogFile(string path) : IDisposable
             {
                 // Another program reads the file, so it keeps growing until the next attempt.
             }
+        }
+
+        if (_writer is not null && _writer.BaseStream.Position > _writer.BaseStream.Length)
+        {
+            // The file has been cleared; writing at the old position would fill the gap with zeros.
+            _writer.Dispose();
+            _writer = null;
         }
 
         _writer ??= new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };

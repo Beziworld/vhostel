@@ -221,6 +221,22 @@ public sealed class ServicesTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Cleared_log_is_written_from_its_beginning()
+    {
+        var path = Path.Combine(_home.Logs, "a.log");
+        File.WriteAllText(path + ".1", "older");
+        using var log = new LogFile(path);
+        log.Write("first");
+        Assert.True(LogFiles.Clear(_home, "a.log") > 5);
+        Assert.Equal(0, new FileInfo(path).Length);
+        Assert.False(File.Exists(path + ".1"));
+        log.Write("second");
+        Assert.EndsWith("second", Assert.Single(LogFile.Read(path)));
+        Assert.DoesNotContain("\0", LogFile.Read(path)[0]);
+        Assert.Throws<VhostelException>(() => LogFiles.Clear(_home, "..\\vhostel.yml"));
+    }
+
+    [Fact]
     public void Used_version_cannot_be_removed() =>
         Assert.Throws<VhostelException>(() => _operations.Uninstall(new RuntimeStore(_home).List("fakedb").Single()));
 

@@ -166,7 +166,7 @@ const common = {
     /** Progress of a download; unpacking follows it and reports nothing. */
     stage(key) { const percent = store.progress[key] ?? 0; return percent < 100 ? `${percent}%` : t('rozpakowywanie'); },
     /** What serves a site: PHP with its version or a server of the project. */
-    engineOf(site) { return site.command ? { node: 'Node.js', python: 'Python' }[site.profile] ?? t('własny serwer') : 'PHP ' + (this.live(site.domain)?.php || site.php || t('domyślne')); },
+    engineOf(site) { return site.proxy ? t('przekierowanie') : site.command ? { node: 'Node.js', python: 'Python' }[site.profile] ?? t('własny serwer') : 'PHP ' + (this.live(site.domain)?.php || site.php || t('domyślne')); },
     live(domain) { return store.state.common.snapshot?.sites.find((site) => site.domain === domain); },
     /** Opens a site; services that do not start with the program are started first. */
     async openSite(site) {
@@ -397,8 +397,8 @@ const HomePage = {
       <div class="list" style="margin-top:10px">
         <div v-for="site in sites" :key="site.domain" class="item">
           <span class="dot" :class="{ running: live(site.domain) }"></span>
-          <div class="grow"><b>{{ site.domain }}</b><div class="sub ell mono">{{ site.path }}</div></div>
-          <span class="badge">{{ site.profile }}</span>
+          <div class="grow"><b>{{ site.domain }}</b><div class="sub ell mono">{{ site.proxy || site.path }}</div></div>
+          <span v-if="!site.proxy" class="badge">{{ site.profile }}</span>
           <span class="badge info">{{ engineOf(site) }}</span>
           <button class="btn icon ghost" title="Ustawienia strony" aria-label="Ustawienia strony" @click="store.site = site.domain; store.page = 'sites'"><icon name="cog"/></button>
           <button class="btn sm" :disabled="!live(site.domain)" @click="openSite(site)"><icon name="open"/>Otwórz</button>
@@ -583,7 +583,71 @@ const CommandBox = {
 /** Switches between the ways of adding a site. */
 const SourceSwitch = {
   template: `
-  <div class="seg"><button :class="{ on: store.adding === 'project' }" @click="store.adding = 'project'">Mam projekt</button><button :class="{ on: store.adding === 'app' }" @click="store.adding = 'app'">Nowa aplikacja</button><button :class="{ on: store.adding === 'import' }" @click="store.adding = 'import'">Z XAMPP lub Laragon</button></div>`,
+  <div class="seg"><button :class="{ on: store.adding === 'project' }" @click="store.adding = 'project'">Mam projekt</button><button :class="{ on: store.adding === 'proxy' }" @click="store.adding = 'proxy'">Docker lub adres</button><button :class="{ on: store.adding === 'app' }" @click="store.adding = 'app'">Nowa aplikacja</button><button :class="{ on: store.adding === 'import' }" @click="store.adding = 'import'">Z XAMPP lub Laragon</button></div>`,
+};
+
+/** Address of a program that already runs, typed in or taken from a published port of a container. */
+const TargetField = {
+  mixins: [common], props: ['modelValue', 'own'], emits: ['update:modelValue', 'picked'],
+  data: () => ({ docker: null, loading: false }),
+  mounted() { this.load(); },
+  methods: {
+    async load() {
+      this.loading = true;
+      try { this.docker = await host.call('docker'); } catch (error) { toast(error.message, true); }
+      this.loading = false;
+    },
+    /** Another site that already leads to the same address. */
+    user(target) { return this.sites.find((site) => site.proxy === target && site.domain !== this.own)?.domain; },
+    pick(container, port) { this.$emit('update:modelValue', port.target); this.$emit('picked', container.name); },
+  },
+  template: `
+  <div class="grid">
+    <label class="field"><span>Adres docelowy</span><input class="input mono" :value="modelValue" @input="$emit('update:modelValue', $event.target.value.trim())" spellcheck="false" placeholder="http://127.0.0.1:3000"><small class="sub">Sam port, np. 3000, albo adres bez ścieżki. Program pod tym adresem uruchamiasz poza Vhostelem.</small></label>
+    <div class="field"><div class="row"><span class="grow">Działające kontenery Dockera</span><button class="btn icon ghost" type="button" title="Odśwież listę" aria-label="Odśwież listę" :disabled="loading" @click="load"><span v-if="loading" class="spin"></span><icon v-else name="refresh"/></button></div>
+      <small v-if="docker?.state === 'missing'" class="sub">Nie znaleziono Dockera na tym komputerze.</small>
+      <small v-else-if="docker?.state === 'stopped'" class="sub">Docker jest zainstalowany, ale nie działa. Uruchom Docker Desktop i odśwież listę.</small>
+      <small v-else-if="docker && !docker.containers.length" class="sub">Nie działa żaden kontener.</small>
+      <div v-else-if="docker" class="list scroll"><div v-for="container in docker.containers" :key="container.name" class="item"><div class="grow"><b class="ell">{{ container.name }}</b><div class="sub ell mono">{{ container.image }}</div></div>
+        <small v-if="!container.ports.length" class="sub">bez opublikowanych portów</small>
+        <div v-else class="chips"><button v-for="port in container.ports" :key="port.port" type="button" class="chip" :class="{ on: modelValue === port.target }" :title="user(port.target) ? t('Używa go już strona') + ' ' + user(port.target) : port.target" @click="pick(container, port)">{{ port.port }}<template v-if="port.port !== port.internal"> → {{ port.internal }}</template></button></div></div></div></div>
+  </div>`,
+};
+
+/** Creates a site without a directory. */
+const ProxyDialog = {
+  components: { SourceSwitch, TargetField }, mixins: [common],
+  data: () => ({ target: '', domain: '', typed: false, hosts: true }),
+  methods: {
+    /** Names of containers may hold characters that are not allowed in a domain. */
+    suggest(name) { if (!this.typed) this.domain = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}.${store.state.tld}`; },
+    async add() {
+      const domain = this.domain.toLowerCase();
+      if (!await act('add', 'addProxy', { domain, address: this.target }, t`Dodano ${domain}.`)) return;
+      if (this.hosts) act('hosts', 'hosts', {}, 'Domena zapisana w pliku hosts.');
+      store.site = domain; store.page = 'sites'; store.tab = 'general'; store.adding = '';
+    },
+  },
+  template: `
+  <div class="modal" @mousedown.self="!target && (store.adding = '')" @keydown.esc="store.adding = ''"><div class="dialog wide" role="dialog" aria-modal="true" aria-label="Dodaj stronę">
+    <div><div class="eyebrow">Nowa strona</div><h1 style="font-size:21px">Docker lub dowolny adres</h1><p class="sub">Domena i HTTPS dla programu, który już działa: kontenera, usługi z Kubernetesa albo serwera w sieci.</p></div>
+    <source-switch/>
+    <target-field v-model="target" @picked="suggest"/>
+    <label class="field"><span>Domena</span><input class="input" v-model.trim="domain" spellcheck="false" :placeholder="'sklep.' + store.state.tld" @input="typed = true"></label>
+    <div class="setting" style="border:0;padding:0"><div><b>Dopisz domenę do pliku hosts</b><span class="sub">Windows zapyta o zgodę. Bez wpisu strona otworzy się pod adresem IP.</span></div><toggle label="Dopisz domenę do pliku hosts" v-model="hosts"/></div>
+    <div class="row"><span class="grow"><button class="btn ghost" type="button" @click="store.adding = ''">Anuluj</button></span>
+      <button class="btn main-btn" :disabled="!target || !domain || store.busy.add" @click="add"><span v-if="store.busy.add" class="spin"></span>Dodaj stronę</button></div>
+  </div></div>`,
+};
+
+/** Target of an existing site. */
+const ProxyBox = {
+  components: { TargetField }, mixins: [common], props: ['site'],
+  data: () => ({ target: '' }),
+  watch: { site: { immediate: true, handler(now, before) { if (now.domain !== before?.domain || now.proxy !== before?.proxy) this.target = now.proxy; } } },
+  template: `
+  <div class="grid"><target-field v-model="target" :own="site.domain"/>
+    <div class="row"><button class="btn" :class="{ 'main-btn': target !== site.proxy }" :disabled="!target || target === site.proxy || store.busy.proxy" @click="act('proxy', 'setProxy', { domain: site.domain, address: target }, 'Zmieniono adres docelowy.')">Zapisz</button></div></div>`,
 };
 
 /** Gallery of applications that are downloaded and set up as a new site. */
@@ -1015,10 +1079,10 @@ const AgentPage = {
 };
 
 const SitesPage = {
-  components: { DocrootField, ServerField, SiteData, ComposerBox, CommandBox, ToolField }, mixins: [common],
+  components: { DocrootField, ServerField, SiteData, ComposerBox, CommandBox, ProxyBox, ToolField }, mixins: [common],
   data: () => ({ search: '', part: 'ini', tab: store.tab, text: '', saved: '', effective: null, removing: false }),
   computed: {
-    shown() { return this.sites.filter((site) => (site.domain + site.path).toLowerCase().includes(this.search.toLowerCase())); },
+    shown() { return this.sites.filter((site) => (site.domain + site.path + site.proxy).toLowerCase().includes(this.search.toLowerCase())); },
     current() { return this.sites.find((site) => site.domain === store.site) ?? this.sites[0]; },
     shared() { const share = store.state.common.snapshot?.share; return share?.domain === this.current.domain && share; },
     inHosts() { return !store.state.missingHosts.includes(this.current.domain); },
@@ -1028,7 +1092,7 @@ const SitesPage = {
   watch: {
     'current.domain': { immediate: true, handler(now, before) { if (before) this.tab = store.tab; store.tab = 'general'; this.removing = false; } },
     async tab(tab) {
-      if (tab === 'config') await this.open(this.part);
+      if (tab === 'config') await this.open(this.current.proxy ? 'all' : this.part);
       if (tab === 'effective') {
         this.effective = null;
         try { this.effective = await host.call('effective', { domain: this.current.domain }); } catch (error) { toast(error.message, true); this.tab = 'general'; }
@@ -1042,7 +1106,7 @@ const SitesPage = {
     flag(key, value) { act(key, 'setFlag', { domain: this.current.domain, key, value }); },
     async open(part) { this.part = part; this.text = this.saved = await host.call(part === 'ini' ? 'siteIni' : 'siteText', { domain: this.current.domain }); },
     async save() { if (await act('save', this.part === 'ini' ? 'saveSiteIni' : 'saveSite', { domain: this.current.domain, text: this.text }, 'Zapisano ustawienia.')) this.saved = this.text; },
-    async remove() { if (await act('remove', 'removeSite', { domain: this.current.domain }, 'Usunięto stronę. Pliki projektu pozostały.')) { store.site = null; cleanHosts(); } },
+    async remove() { if (await act('remove', 'removeSite', { domain: this.current.domain }, this.current.proxy ? 'Usunięto stronę.' : 'Usunięto stronę. Pliki projektu pozostały.')) { store.site = null; cleanHosts(); } },
   },
   template: `
   <div class="page">
@@ -1054,15 +1118,15 @@ const SitesPage = {
         <input class="input" v-model="search" placeholder="Szukaj strony" aria-label="Szukaj strony" style="margin-bottom:6px">
         <button v-for="site in shown" :key="site.domain" class="site" :class="{ on: site === current }" @click="store.site = site.domain">
           <span class="avatar">{{ site.domain.slice(0, 2) }}</span>
-          <span class="grow"><b class="ell">{{ site.domain }}</b><small>{{ site.command ? engineOf(site) : site.profile + ' · ' + engineOf(site) }}</small></span>
+          <span class="grow"><b class="ell">{{ site.domain }}</b><small>{{ site.command || site.proxy ? engineOf(site) : site.profile + ' · ' + engineOf(site) }}</small></span>
           <span class="dot" :class="{ running: live(site.domain), failed: problem(site.domain) }"></span>
         </button>
       </div>
       <div class="card grid" style="gap:18px">
         <div class="row">
-          <div class="grow"><h2 class="ell" style="font-size:20px">{{ current.domain }}</h2><div class="sub mono ell sel">{{ current.path }}</div></div>
-          <button class="btn icon" title="Otwórz katalog" aria-label="Otwórz katalog" @click="act('dir', 'openFolder', { domain: current.domain })"><icon name="folder"/></button>
-          <button class="btn icon" title="Terminal z PHP tej strony" aria-label="Terminal z PHP tej strony" @click="act('term', 'terminal', { domain: current.domain })"><icon name="term"/></button>
+          <div class="grow"><h2 class="ell" style="font-size:20px">{{ current.domain }}</h2><div class="sub mono ell sel">{{ current.proxy || current.path }}</div></div>
+          <button v-if="!current.proxy" class="btn icon" title="Otwórz katalog" aria-label="Otwórz katalog" @click="act('dir', 'openFolder', { domain: current.domain })"><icon name="folder"/></button>
+          <button v-if="!current.proxy" class="btn icon" title="Terminal z PHP tej strony" aria-label="Terminal z PHP tej strony" @click="act('term', 'terminal', { domain: current.domain })"><icon name="term"/></button>
           <button class="btn" :disabled="!live(current.domain)" @click="store.sharing = current.domain"><icon name="share"/>Udostępnij</button>
           <button class="btn main-btn" :disabled="!live(current.domain)" @click="openSite(current)"><icon name="open"/>Otwórz</button>
         </div>
@@ -1072,31 +1136,32 @@ const SitesPage = {
         <div v-if="missingPhp" class="notice warn"><icon name="down"/><span class="grow">Ta strona używa PHP {{ current.php }}, którego nie ma na tym komputerze.</span>
           <button class="btn sm" :disabled="store.busy['php' + current.php]" @click="act('php' + current.php, 'install', { component: 'php', version: current.php }, 'Pobrano PHP ' + current.php + '.')"><span v-if="store.busy['php' + current.php]" class="spin"></span>Pobierz PHP {{ current.php }}</button></div>
         <div class="seg" style="justify-self:start">
-          <button v-for="[id, name] in [['general', 'Ogólne'], ['data', 'Baza i Redis'], ['config', 'Konfiguracja'], ['effective', 'Wynik']]" :class="{ on: tab === id }" @click="tab = id">{{ name }}</button>
+          <button v-for="[id, name] in [['general', 'Ogólne'], ...(current.proxy ? [] : [['data', 'Baza i Redis']]), ['config', 'Konfiguracja'], ['effective', 'Wynik']]" :class="{ on: tab === id }" @click="tab = id">{{ name }}</button>
         </div>
 
         <div v-if="tab === 'general'" class="grid">
-          <command-box v-if="current.command" :site="current"/>
+          <proxy-box v-if="current.proxy" :site="current"/>
+          <command-box v-else-if="current.command" :site="current"/>
           <div v-else class="field"><span>Wersja PHP</span>
             <div class="chips"><button v-for="version in lines" class="chip" :class="{ on: active === version || line(active || '0.0') === version }" :disabled="store.busy.php" @click="setPhp(version)">{{ version }}</button></div>
             <span v-if="!active">Używana jest domyślna: {{ live(current.domain)?.php ?? php[0]?.version }}</span>
             <div class="row wrap"><button class="btn sm" :disabled="!live(current.domain)" @click="store.upgrading = { kind: 'site', name: current.domain }"><icon name="refresh"/>Przejdź na nowszą, krok po kroku</button></div></div>
           <tool-field v-if="current.profile === 'python' || current.python" :site="current" tool="python"/>
-          <tool-field v-if="current.profile !== 'python'" :site="current" tool="node"/>
+          <tool-field v-if="current.profile !== 'python' && !current.proxy" :site="current" tool="node"/>
           <composer-box v-if="current.composer" :site="current"/>
-          <div class="field"><span>Katalog strony</span>
+          <div v-if="!current.proxy" class="field"><span>Katalog strony</span>
             <div class="row"><input class="input mono" :value="current.path" readonly aria-label="Katalog strony"><button class="btn" :disabled="store.busy.path" @click="act('path', 'pickPath', { domain: current.domain })"><icon name="folder"/>Zmień</button></div>
             <small class="sub">Tu leżą wszystkie pliki projektu.</small></div>
-          <docroot-field v-if="!current.command" :path="current.path" :model-value="current.docroot" @update:model-value="setDocroot"/>
-          <server-field v-if="!current.command" :model-value="current.server" @update:model-value="setServer"/>
+          <docroot-field v-if="!current.command && !current.proxy" :path="current.path" :model-value="current.docroot" @update:model-value="setDocroot"/>
+          <server-field v-if="!current.command && !current.proxy" :model-value="current.server" @update:model-value="setServer"/>
           <div><div class="setting"><div><b>Adres</b><span class="sub">{{ inHosts ? store.state.dns ? 'Domenę obsługuje lokalny DNS.' : 'Domena jest w pliku hosts.' : t('Domeny nie ma w pliku hosts, więc strona otwiera się pod adresem:') + ' ' + (live(current.domain)?.directUrl ?? 'IP') }}</span></div>
               <span v-if="inHosts" class="badge ok">{{ current.domain }}</span><button v-else class="btn sm" :disabled="store.busy.hosts" @click="act('hosts', 'hosts', {}, 'Domeny zapisane.')">Dopisz domenę</button></div>
             <div class="setting"><div><b>HTTPS</b><span class="sub">Zwykłe adresy http są przekierowywane.</span></div><toggle label="HTTPS" :model-value="current.https" @update:model-value="flag('https', $event)"/></div>
-            <div v-if="!current.command" class="setting"><div><b>Izolacja strony</b><span class="sub">PHP tej strony ma własne procesy, sesje i pliki tymczasowe, a pliki czyta i zapisuje tylko w katalogu strony.</span></div><toggle label="Izolacja strony" :model-value="current.isolate" @update:model-value="flag('isolate', $event)"/></div>
-            <div class="setting"><div><b>Autostart strony</b><span class="sub">Przypisana baza, Redis i procesy w tle startują razem z Vhostelem. Po wyłączeniu uruchomi je dopiero przycisk Otwórz lub Uruchom.</span></div><toggle label="Autostart strony" :model-value="current.autostart" @update:model-value="flag('autostart', $event)"/></div>
-            <div v-if="!current.command" class="setting"><div><b>Xdebug</b><span class="sub">Debugowanie w edytorze na porcie 9003. Zaczyna się po włączeniu go w rozszerzeniu przeglądarki, pozostałe strony działają bez zmian.</span></div><span v-if="store.busy.xdebug" class="spin"></span><toggle v-else label="Xdebug" :model-value="current.xdebug" @update:model-value="act('xdebug', 'setXdebug', { domain: current.domain, value: $event })"/></div>
+            <div v-if="!current.command && !current.proxy" class="setting"><div><b>Izolacja strony</b><span class="sub">PHP tej strony ma własne procesy, sesje i pliki tymczasowe, a pliki czyta i zapisuje tylko w katalogu strony.</span></div><toggle label="Izolacja strony" :model-value="current.isolate" @update:model-value="flag('isolate', $event)"/></div>
+            <div v-if="!current.proxy" class="setting"><div><b>Autostart strony</b><span class="sub">Przypisana baza, Redis i procesy w tle startują razem z Vhostelem. Po wyłączeniu uruchomi je dopiero przycisk Otwórz lub Uruchom.</span></div><toggle label="Autostart strony" :model-value="current.autostart" @update:model-value="flag('autostart', $event)"/></div>
+            <div v-if="!current.command && !current.proxy" class="setting"><div><b>Xdebug</b><span class="sub">Debugowanie w edytorze na porcie 9003. Zaczyna się po włączeniu go w rozszerzeniu przeglądarki, pozostałe strony działają bez zmian.</span></div><span v-if="store.busy.xdebug" class="spin"></span><toggle v-else label="Xdebug" :model-value="current.xdebug" @update:model-value="act('xdebug', 'setXdebug', { domain: current.domain, value: $event })"/></div>
             <div class="setting"><div><b>Strona włączona</b><span class="sub">Wyłączona nie zużywa zasobów i zachowuje ustawienia.</span></div><toggle label="Strona włączona" :model-value="current.enabled" @update:model-value="flag('enabled', $event)"/></div>
-            <div class="setting"><div><b>Usuń z Vhostela</b><span class="sub">Zniknie też wpis w pliku hosts. Pliki projektu pozostaną na dysku.</span></div>
+            <div class="setting"><div><b>Usuń z Vhostela</b><span class="sub">{{ current.proxy ? 'Zniknie też wpis w pliku hosts. Program pod adresem docelowym działa dalej.' : 'Zniknie też wpis w pliku hosts. Pliki projektu pozostaną na dysku.' }}</span></div>
               <span v-if="removing" class="row"><button class="btn sm ghost" @click="removing = false">Anuluj</button><button class="btn sm bad" @click="remove">Usuń {{ current.domain }}</button></span>
               <button v-else class="btn sm bad" @click="removing = true"><icon name="trash"/>Usuń</button></div></div>
         </div>
@@ -1104,8 +1169,9 @@ const SitesPage = {
         <site-data v-else-if="tab === 'data'" :site="current"/>
 
         <div v-else-if="tab === 'config'" class="grid">
-          <div class="chips"><button v-for="[id, name] in [['ini', 'php.ini tej strony'], ['all', 'Pozostałe ustawienia']]" :key="id" class="chip" :class="{ on: part === id }" :disabled="text !== saved" @click="open(id)">{{ name }}</button></div>
+          <div v-if="!current.proxy" class="chips"><button v-for="[id, name] in [['ini', 'php.ini tej strony'], ['all', 'Pozostałe ustawienia']]" :key="id" class="chip" :class="{ on: part === id }" :disabled="text !== saved" @click="open(id)">{{ name }}</button></div>
           <p v-if="part === 'ini'" class="sub">Dotyczy tylko tej strony i ma pierwszeństwo przed ustawieniami globalnymi. Wpisz wyłącznie to, co ma być inne. Pełny wynik pokazuje zakładka „Wynik”.</p>
+          <p v-else-if="current.proxy" class="sub">Ta strona tylko przekazuje ruch. Działają pola proxy, aliases, https, enabled oraz nginx.</p>
           <p v-else class="sub">Rozszerzenia, zmienne, dowolne dyrektywy <b>php.ini</b>, <b>nginx</b> i <b>Apache</b> oraz procesy w tle. Przykłady są na dole pliku.</p>
           <textarea class="code" v-model="text" spellcheck="false" :placeholder="part === 'ini' ? 'memory_limit = 1G\\nupload_max_filesize = 256M\\npost_max_size = 256M\\nmax_execution_time = 300' : ''" aria-label="Ustawienia strony" @keydown.ctrl.s.prevent="save"></textarea>
           <div class="row" style="justify-content:flex-end"><button class="btn ghost" :disabled="text === saved" @click="text = saved">Cofnij</button>
@@ -1115,7 +1181,7 @@ const SitesPage = {
         <div v-else class="grid">
           <p class="sub">Dokładnie to, co dostają PHP i serwer po złożeniu wszystkich warstw.</p>
           <div v-if="!effective" class="empty"><span class="spin"></span></div>
-          <template v-else><div class="eyebrow">php.ini</div><pre class="code">{{ effective.ini }}</pre><div class="eyebrow">nginx</div><pre class="code">{{ effective.nginx }}</pre><template v-if="effective.apache"><div class="eyebrow">Apache</div><pre class="code">{{ effective.apache }}</pre></template></template>
+          <template v-else><template v-if="effective.ini"><div class="eyebrow">php.ini</div><pre class="code">{{ effective.ini }}</pre></template><div class="eyebrow">nginx</div><pre class="code">{{ effective.nginx }}</pre><template v-if="effective.apache"><div class="eyebrow">Apache</div><pre class="code">{{ effective.apache }}</pre></template></template>
         </div>
       </div>
     </div>
@@ -1314,10 +1380,10 @@ const LOG_GROUPS = ['Program', 'Strony', 'Usługi', 'PHP'];
 
 const LogsPage = {
   mixins: [common],
-  data: () => ({ files: [], name: store.log, text: '', timer: 0, query: '', onlyProblems: false }),
+  data: () => ({ files: [], name: store.log, text: '', timer: 0, confirming: '', query: '', onlyProblems: false }),
   async mounted() { store.log = ''; await this.load(); this.timer = setInterval(() => { if (!document.hidden) this.load(); }, 2000); },
   unmounted() { clearInterval(this.timer); },
-  watch: { name() { this.text = ''; this.load(); } },
+  watch: { name() { this.text = ''; this.confirming = ''; this.load(); } },
   computed: {
     groups() {
       const known = this.files.filter((file) => file.size > 0 || file.name === this.name).map((file) => ({ ...file, ...this.describe(file.name) }));
@@ -1330,6 +1396,15 @@ const LogsPage = {
     },
   },
   methods: {
+    /** The second click confirms, because entries cannot be restored. */
+    async clear(name) {
+      const id = name || 'all';
+      if (this.confirming !== id) { this.confirming = id; return; }
+      this.confirming = '';
+      await act('logs', 'clearLogs', { name }, name ? 'Wyczyszczono dziennik.' : 'Wyczyszczono wszystkie dzienniki.');
+      this.text = '';
+      await this.load();
+    },
     level(text) {
       if (/\[(error|crit|alert|emerg)\]|fatal|exception|błąd|" 5\d\d /i.test(text)) return 'bad';
       return /\[warn\]|warning|deprecated|notice|problem|" 4\d\d /i.test(text) ? 'warn' : '';
@@ -1366,7 +1441,9 @@ const LogsPage = {
   <div class="page fill">
     <div class="head"><div><h1>Dzienniki</h1><p class="sub">Odświeżają się na żywo.</p></div>
       <div v-if="files.length" class="row"><input class="input" style="width:260px" v-model="query" type="search" placeholder="Szukaj w dzienniku" aria-label="Szukaj w dzienniku">
-        <button class="chip" :class="{ on: onlyProblems }" :aria-pressed="onlyProblems" @click="onlyProblems = !onlyProblems">tylko problemy</button></div></div>
+        <button class="chip" :class="{ on: onlyProblems }" :aria-pressed="onlyProblems" @click="onlyProblems = !onlyProblems">tylko problemy</button>
+        <button class="btn sm" :disabled="store.busy.logs || !name" @click="clear(name)"><icon name="trash"/>{{ confirming && confirming === name ? 'Na pewno wyczyść' : 'Wyczyść ten' }}</button>
+        <button class="btn sm" :disabled="store.busy.logs" @click="clear('')"><icon name="trash"/>{{ confirming === 'all' ? 'Na pewno wszystkie' : 'Wyczyść wszystkie' }}</button></div></div>
     <div v-if="!files.length" class="card empty"><icon name="file"/><h2>Brak wpisów</h2></div>
     <div v-else class="split"><div class="card site-list"><template v-for="item in groups" :key="item.group"><div class="group">{{ t(item.group) }}</div>
         <button v-for="file in item.files" :key="file.name" class="site" :class="{ on: file.name === name }" :title="file.name" @click="name = file.name"><span class="grow ell"><b class="ell">{{ file.title }}</b><small>{{ t(file.note) }}</small></span><small>{{ Math.ceil(file.size / 1024) }} KB</small></button></template></div>
@@ -1759,7 +1836,7 @@ const PAGES = [
 ];
 
 const Root = {
-  components: { HomePage, SitesPage, VersionsPage, ServicesPage, LogsPage, SettingsPage, AboutPage, AgentPage, ChecksPage, AppDialog, ImportDialog, UpgradeDialog, ShareDialog, AddDialog, PackageDialog, ServiceDialog, ManageDialog },
+  components: { HomePage, SitesPage, VersionsPage, ServicesPage, LogsPage, SettingsPage, AboutPage, AgentPage, ChecksPage, AppDialog, ImportDialog, UpgradeDialog, ShareDialog, AddDialog, ProxyDialog, PackageDialog, ServiceDialog, ManageDialog },
   setup() {
     const position = computed(() => PAGES.findIndex(([id]) => id === store.page));
     watch(() => store.theme, (theme) => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme); }, { immediate: true });
@@ -1807,6 +1884,7 @@ const Root = {
       <transition v-if="store.ready" name="page" mode="out-in"><component :is="store.page + '-page'" :key="store.page"/></transition>
     </main>
     <transition name="modal"><add-dialog v-if="store.adding === 'project'"/></transition>
+    <transition name="modal"><proxy-dialog v-if="store.adding === 'proxy'"/></transition>
     <transition name="modal"><app-dialog v-if="store.adding === 'app'"/></transition>
     <transition name="modal"><import-dialog v-if="store.adding === 'import'"/></transition>
     <transition name="modal"><upgrade-dialog v-if="store.upgrading"/></transition>

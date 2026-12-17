@@ -8,6 +8,7 @@ Lokaler Webserver für Windows: nginx oder Apache, PHP, Datenbanken, Redis, Node
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin und Adminer**, heruntergeladen von den Herstellern
 - **Fertige Anwendungen**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony und über 30 weitere oder ein beliebiges Composer-Paket
 - **Node.js-Websites** neben PHP: Vite, Next.js, Express oder jedes andere Programm mit eigenem Server, auch in **Python** (3.8 bis 3.15, heruntergeladen von python.org), mit Domain und HTTPS
+- **Docker und alles, was bereits läuft**: Container aus der Liste wählen oder Port eingeben, und er erhält eine Domain mit HTTPS
 - **Composer** inbegriffen: wird mit PHP installiert, verfügbar im Terminal jeder Website und als Schaltflächen in ihren Einstellungen
 - **Datenbanken**: Import, Export und Sicherungen
 - **Aktualisierung** von PHP, Datenbanken und des Programms selbst, auch über mehrere Versionslinien

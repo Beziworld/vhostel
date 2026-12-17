@@ -245,6 +245,14 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "addSite":
                 _operations.AddSite(Text("path"), Text("domain"), Optional("php"), Optional("profile"), Text("docroot"), Text("server"), Text("command"));
                 return await ReloadAsync();
+            case "addProxy":
+                _operations.AddProxy(Text("domain"), Text("address"));
+                return await ReloadAsync();
+            case "setProxy":
+                _operations.SetProxy(Text("domain"), Text("address"));
+                return await ReloadAsync();
+            case "docker":
+                return await Task.Run(() => Docker.Status(home));
             case "setPhp":
                 _operations.SetPhp(Text("domain"), Text("version"));
                 return await ReloadAsync();
@@ -325,6 +333,8 @@ internal sealed class Bridge(Home home, MainWindow window)
                 };
             case "logs":
                 return Logs().Select(file => new { file.Name, size = file.Length });
+            case "clearLogs":
+                return LogFiles.Clear(home, Text("name"));
             case "logTail":
                 return Tail(Logs().FirstOrDefault(file => file.Name == Text("name")) ?? throw new VhostelException("Nie ma takiego dziennika."));
             default:
@@ -353,7 +363,7 @@ internal sealed class Bridge(Home home, MainWindow window)
             var settings = home.LoadSettings();
             var profiles = home.LoadProfiles();
             string Docroot(SiteConfig site) => site.Docroot != "" ? site.Docroot : profiles.GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : ".";
-            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, site.Command, site.Port, packages = site.UsesCommand && (AppServer.NeedsPackages(site.Path) || (site.Profile == "python" && File.Exists(Path.Combine(site.Path, "requirements.txt")) && PythonVersions.Environment(site.Path) is null)), npm = File.Exists(Path.Combine(site.Path, "package.json")), site.Python, tools = new { node = ToolChoice(settings, site, NodeVersions.Id), python = ToolChoice(settings, site, PythonVersions.Id) }, composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = Docroot(site), withoutIndex = WithoutIndex(site, Docroot(site)) });
+            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, site.Command, site.Port, site.Proxy, packages = site.UsesCommand && (AppServer.NeedsPackages(site.Path) || (site.Profile == "python" && File.Exists(Path.Combine(site.Path, "requirements.txt")) && PythonVersions.Environment(site.Path) is null)), npm = !site.UsesProxy && File.Exists(Path.Combine(site.Path, "package.json")), site.Python, tools = site.UsesProxy ? null : new { node = ToolChoice(settings, site, NodeVersions.Id), python = ToolChoice(settings, site, PythonVersions.Id) }, composer = !site.UsesProxy && File.Exists(Path.Combine(site.Path, "composer.json")), vendor = !site.UsesProxy && Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = Docroot(site), withoutIndex = WithoutIndex(site, Docroot(site)) });
             return new
             {
                 common, sites, services = ServiceList(), webAutostart = settings.WebAutostart, missingHosts = _operations.MissingHosts(), staleHosts = _operations.StaleHosts(), trusted = new Certificates(home).IsTrusted(),
@@ -505,7 +515,7 @@ internal sealed class Bridge(Home home, MainWindow window)
     private static string[]? WithoutIndex(SiteConfig site, string docroot)
     {
         var root = Path.Combine(site.Path, docroot);
-        if (site.UsesCommand || !Directory.Exists(root) || new[] { "index.php", "index.html", "index.htm", ".htaccess" }.Any(name => File.Exists(Path.Combine(root, name))))
+        if (!site.UsesPhp || !Directory.Exists(root) || new[] { "index.php", "index.html", "index.htm", ".htaccess" }.Any(name => File.Exists(Path.Combine(root, name))))
         {
             return null;
         }

@@ -108,7 +108,7 @@ public sealed class SiteConfig
     public string Server { get; set; } = "";
 
     [YamlIgnore]
-    public bool UsesApache => !UsesCommand && Server is (ApacheConfig.Server or ApacheConfig.Hybrid);
+    public bool UsesApache => UsesPhp && Server is (ApacheConfig.Server or ApacheConfig.Hybrid);
 
     /** <summary>Starts a server brought by the project, for example "npm run dev"; nginx forwards all requests to it.</summary> */
     public string Command { get; set; } = "";
@@ -118,6 +118,15 @@ public sealed class SiteConfig
 
     [YamlIgnore]
     public bool UsesCommand => Command != "";
+
+    /** <summary>Address of a server that already runs, for example in a container; such a site has no directory and no PHP.</summary> */
+    public string Proxy { get; set; } = "";
+
+    [YamlIgnore]
+    public bool UsesProxy => Proxy != "";
+
+    [YamlIgnore]
+    public bool UsesPhp => !UsesCommand && !UsesProxy;
 
     [YamlMember(DefaultValuesHandling = DefaultValuesHandling.Preserve)]
     public bool Https { get; set; } = true;

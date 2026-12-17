@@ -11,6 +11,8 @@ Websites
   vhostel site add <Verzeichnis> [--domain shop.test] [--php 8.5] [--profile wordpress] [--docroot public] [--server apache|nginx+apache]
   vhostel site add <Verzeichnis> --command "npm run dev"   Website mit eigenem Server (Node.js, Python); die Variable PORT enthält den Port
   vhostel site command <Domain> "npm start"   Startbefehl ändern
+  vhostel site proxy <Domain> <Adresse>   Domain und HTTPS für ein laufendes Programm oder einen Container, z. B. 3000
+  vhostel docker                   laufende Container und ihre Adressen
   vhostel site php <Domain> 7.4    PHP-Version ändern
   vhostel site path <Domain> D:\shop   Website-Verzeichnis ändern
   vhostel site docroot <Domain> public   im Browser sichtbarer Root-Ordner ("." ist das Website-Verzeichnis)
@@ -79,6 +81,7 @@ System
   vhostel ports <http> <https>     Ports aller Websites, z. B. 8080 8443
   vhostel ports phpmyadmin|adminer <port>
                                    eigener Port eines Panels, 0 schaltet ihn aus
+  vhostel logs clear [Name]        leert ein Protokoll, z. B. nginx-error.log, oder alle
   vhostel dns on|off               lokales DNS statt hosts-Datei (eine Administratorzustimmung)
   vhostel defender on|off          Verzeichnisse von Vhostel und der Websites von der Überprüfung ausschließen
   vhostel trust | untrust          lokalen HTTPS-Zertifikaten vertrauen

@@ -14,7 +14,7 @@ public static class Defender
 
     /** <summary>Directories with many small files that are read all the time.</summary> */
     public static List<string> Proposed(Home home) =>
-        [.. new[] { home.Runtimes, home.Data, home.Run, home.Generated }.Concat(home.LoadValidSites().Select(site => site.Path).Where(IsProject)).Distinct(StringComparer.OrdinalIgnoreCase)];
+        [.. new[] { home.Runtimes, home.Data, home.Run, home.Generated }.Concat(home.LoadValidSites().Where(site => !site.UsesProxy).Select(site => site.Path).Where(IsProject)).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /** <summary>Identifies the set of directories that the user has seen and accepted.</summary> */
     public static string Fingerprint(IEnumerable<string> paths) => Home.Hash(string.Join('\n', paths));
