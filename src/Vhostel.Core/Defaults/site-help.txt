@@ -8,7 +8,7 @@
 # autostart: false               # usługi i procesy tej strony nie startują z Vhostelem
 # allow: ["D:\\wspolne"]        # dodatkowe katalogi dostępne dla PHP tej strony
 # isolate: false                 # wyłącza separację, PHP strony widzi wtedy cały dysk
-# node: "24"                     # wersja Node.js dla terminala i procesów tej strony
+# node: "24"                     # wersja Node.js; system to wersja z Windows, bez tego pola decyduje .nvmrc albo wersja domyślna
 # xdebug: true                   # debugowanie na porcie 9003
 # workers: 8
 # extensions: [xdebug, -gd]      # minus wyłącza rozszerzenie

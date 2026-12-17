@@ -126,7 +126,7 @@ Raz dziennie program pyta producentów o nowsze wersje. Wyłączysz to w ustawie
 
 Zakładka **Diagnostyka** sprawdza porty, pakiety Microsoft, wersje PHP, domeny, certyfikat i wolne miejsce. Może też wyłączyć katalogi Vhostela i stron ze skanowania Windows Defender. Duże projekty przyspieszą, ale Defender nie wykryje tam złośliwych plików.
 
-Xdebug włącza się osobno dla każdej strony i czeka na sygnał z rozszerzenia przeglądarki na porcie 9003. Strona może też mieć własną wersję Node.js dla terminala i procesów w tle.
+Xdebug włącza się osobno dla każdej strony i czeka na sygnał z rozszerzenia przeglądarki na porcie 9003. Node.js działa jak w nvm, ale bez przełączania całego systemu: każda strona może mieć własną wersję dla terminala i procesów w tle. Bez wyboru decyduje `.nvmrc`, `.node-version` lub `package.json` projektu, potem wersja domyślna, a na końcu Windows.
 
 ## Udostępnianie strony
 

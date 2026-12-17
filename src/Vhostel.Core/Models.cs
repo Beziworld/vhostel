@@ -38,6 +38,10 @@ public sealed class Settings
     public string Language { get; set; } = "";
     public string Php { get; set; } = "";
     public string Nginx { get; set; } = "";
+
+    /** <summary>Node.js of sites that do not choose their own; empty means the one from Windows.</summary> */
+    public string Node { get; set; } = "";
+
     public int Workers { get; set; } = 4;
 
     /** <summary>Minutes without requests after which PHP frees its memory; 0 keeps it running permanently.</summary> */
@@ -119,7 +123,7 @@ public sealed class SiteConfig
     /** <summary>Debugger of this site; other sites keep full speed.</summary> */
     public bool Xdebug { get; set; }
 
-    /** <summary>Node.js line or version for the terminal and the background processes; empty uses the one from Windows.</summary> */
+    /** <summary>Node.js line or version for the terminal and the background processes, or "system" for the one from Windows; empty follows the project and the default.</summary> */
     public string Node { get; set; } = "";
 
     public int Workers { get; set; }

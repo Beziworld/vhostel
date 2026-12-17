@@ -108,7 +108,7 @@ public sealed class Operations(Home home)
         var user = runtime.Id == "php"
             ? home.LoadSites().FirstOrDefault(site => (site.Php == "" ? home.LoadSettings().Php : site.Php) is not "" and var wanted && Needs(wanted))?.Domain
             : runtime.Id == ApacheConfig.Server && others.Count == 0 ? home.LoadSites().FirstOrDefault(site => site.UsesApache)?.Domain
-            : runtime.Id == "node" ? home.LoadSites().FirstOrDefault(site => site.Node != "" && Needs(site.Node))?.Domain
+            : runtime.Id == NodeVersions.Id ? NodeUsers().FirstOrDefault(item => Needs(item.Version)).Name
             : home.LoadServices().FirstOrDefault(service => service.Component == runtime.Id && Needs(DataFiles.Specification(home, home.LoadRecipes()[service.Component], service)))?.Name;
         if (user is not null)
         {
@@ -435,12 +435,40 @@ public sealed class Operations(Home home)
         SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "xdebug", enabled ? "true" : "false"));
     }
 
+    /** <summary>Everything that follows a downloaded Node.js version, including the default one.</summary> */
+    public List<(string Name, string Version)> NodeUsers()
+    {
+        var settings = home.LoadSettings();
+        var store = new RuntimeStore(home);
+        var users = home.LoadSites()
+            .Select(site => (Name: site.Domain, Version: site.Node is not "" and not NodeVersions.System ? site.Node : NodeVersions.Choose(settings, store, site).Specification))
+            .Where(item => item.Version != "").ToList();
+        if (settings.Node != "")
+        {
+            users.Add((Tr("ustawienia domyślne"), settings.Node));
+        }
+
+        return users;
+    }
+
+    /** <summary>Node.js of sites without their own choice; an empty version means the one from Windows.</summary> */
+    public void SetDefaultNode(string version)
+    {
+        if (version != "")
+        {
+            new RuntimeStore(home).Resolve(NodeVersions.Id, version);
+        }
+
+        SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "node", version));
+    }
+
+    /** <summary>An empty version follows the files of the project and the default version.</summary> */
     public void SetNode(string domain, string version)
     {
         var file = ExistingSite(domain);
-        if (version != "")
+        if (version is not "" and not NodeVersions.System)
         {
-            new RuntimeStore(home).Resolve("node", version);
+            new RuntimeStore(home).Resolve(NodeVersions.Id, version);
         }
 
         SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "node", version));

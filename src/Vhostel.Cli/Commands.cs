@@ -157,6 +157,12 @@ internal sealed class Commands
                 return 0;
             case ["php", .. var rest]:
                 return Php(rest);
+            case ["node", "default", var version]:
+                _operations.SetDefaultNode(version is "-" or NodeVersions.System ? "" : version);
+                Print($"Domyślna wersja Node.js: {version}.");
+                return await ReloadIfRunningAsync();
+            case ["node" or "npm" or "npx", .. var rest]:
+                return Node(args[0], rest);
             case ["composer", .. var rest]:
                 return await ComposerAsync(rest);
             default:
@@ -519,7 +525,7 @@ internal sealed class Commands
                 Print($"{domain}: Xdebug {(args[2] == "on" ? Tr("włączony") : Tr("wyłączony"))}.");
                 return await ReloadIfRunningAsync();
             case ["node", var domain, var version]:
-                _operations.SetNode(domain, version == "-" ? "" : version);
+                _operations.SetNode(domain, version switch { "-" => NodeVersions.System, "auto" => "", _ => version });
                 Print($"{domain} używa teraz Node.js {version}.");
                 return await ReloadIfRunningAsync();
             case ["autostart", var domain, "on" or "off"]:
@@ -619,12 +625,39 @@ internal sealed class Commands
         return 0;
     }
 
-    private Pool CurrentPool()
+    /** <summary>Site of the current directory; other directories use default versions and their own .nvmrc.</summary> */
+    private SiteConfig CurrentSite()
     {
         var current = Environment.CurrentDirectory + Path.DirectorySeparatorChar;
-        var site = _home.LoadSites()
+        return _home.LoadSites()
             .Where(item => current.StartsWith(Path.TrimEndingDirectorySeparator(item.Path) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            .MaxBy(item => item.Path.Length) ?? new SiteConfig { Domain = "default.test" };
+            .MaxBy(item => item.Path.Length) ?? new SiteConfig { Domain = "default.test", Path = Environment.CurrentDirectory };
+    }
+
+    private int Node(string tool, IEnumerable<string> arguments)
+    {
+        var choice = NodeVersions.Choose(_home.LoadSettings(), new RuntimeStore(_home), CurrentSite());
+        if (choice.Missing != "")
+        {
+            Console.Error.WriteLine(Tr($"Plik {choice.File} wymaga Node.js {choice.Missing}. Pobierz tę wersję: vhostel install node {choice.Missing}"));
+        }
+
+        var node = choice.Runtime ?? throw new VhostelException("Dla tego katalogu nie wybrano wersji Node.js z Vhostela. Użyj: vhostel install node 24, a potem: vhostel node default 24");
+        var start = new ProcessStartInfo(Path.Combine(node.Directory, "node.exe"), tool == "node" ? arguments : arguments.Prepend(NodeVersions.Script(node, tool))) { UseShellExecute = false };
+        foreach (var (key, value) in NodeVersions.Environment(_home, node))
+        {
+            start.Environment[key] = value;
+        }
+
+        start.Environment["PATH"] = string.Join(';', NodeVersions.Directories(_home, node).Append(Environment.GetEnvironmentVariable("PATH")));
+        using var process = Process.Start(start)!;
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+
+    private Pool CurrentPool()
+    {
+        var site = CurrentSite();
         new Certificates(_home).WriteBundle();
         // Commands typed by the user need tools and caches from outside of the project.
         site.Isolate = false;

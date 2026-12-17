@@ -14,7 +14,7 @@ Sites
   vhostel site docroot <domain> public   root folder visible in the browser ("." is the site directory)
   vhostel site server <domain> nginx|apache|nginx+apache   apache supports .htaccess files
   vhostel site autostart <domain> on|off   whether services and processes of the site start with Vhostel
-  vhostel site node <domain> 24    Node.js version for the terminal and processes ("-" is the one from Windows)
+  vhostel site node <domain> 24    Node.js version of a site ("-" is the one from Windows, "auto" is .nvmrc or the default)
   vhostel site xdebug <domain> on|off   debugging on port 9003
   vhostel site edit <domain>       open the settings file
   vhostel site config <domain>     resulting php.ini and nginx configuration
@@ -77,8 +77,10 @@ System
   vhostel defender on|off          exclude the directories of Vhostel and of the sites from scanning
   vhostel trust | untrust          trust in local HTTPS certificates
 
-Tools with the PHP version of the current project
+Tools with the versions of the current project
   vhostel php <arguments>
   vhostel composer <arguments>
+  vhostel node|npm|npx <arguments>
+  vhostel node default 24           default Node.js version
 
 Data: the environment subdirectory of the program directory, or the directory from --home / VHOSTEL_HOME

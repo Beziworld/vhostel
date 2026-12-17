@@ -164,6 +164,11 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "setNode":
                 _operations.SetNode(Text("domain"), Text("version"));
                 return await ReloadAsync();
+            case "setDefaultNode":
+                _operations.SetDefaultNode(Text("version"));
+                return await ReloadAsync();
+            case "nodeLines":
+                return await NodeVersions.AvailableAsync();
             case "siteData":
                 return new { detected = AppSettings.Database(Site(Text("domain")).Path), suggestion = Databases.Suggest(Text("domain")) };
             case "linkDatabase":
@@ -331,17 +336,17 @@ internal sealed class Bridge(Home home, MainWindow window)
         try
         {
             var settings = home.LoadSettings();
-            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
+            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, nodeChoice = NodeChoice(settings, site), composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
             return new
             {
                 common, sites, services = ServiceList(), webAutostart = settings.WebAutostart, missingHosts = _operations.MissingHosts(), staleHosts = _operations.StaleHosts(), trusted = new Certificates(home).IsTrusted(),
-                dns = LocalDns.IsRegistered(settings.Address, settings.Tld), settings.Tld, settings.UpdateCheck, defaultPhp = settings.Php, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
+                dns = LocalDns.IsRegistered(settings.Address, settings.Tld), settings.Tld, settings.UpdateCheck, defaultPhp = settings.Php, defaultNode = settings.Node, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
             };
         }
         catch (VhostelException exception)
         {
             // A broken file must not hide the rest of the interface, which is needed to repair it.
-            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, dns = false, tld = "test", updateCheck = false, defaultPhp = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
+            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, dns = false, tld = "test", updateCheck = false, defaultPhp = "", defaultNode = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
         }
     }
 
@@ -454,6 +459,20 @@ internal sealed class Bridge(Home home, MainWindow window)
         }
 
         MainWindow.OpenExternal(path);
+    }
+
+    /** <summary>A version removed outside of the program must not hide the site, therefore it is shown without a number.</summary> */
+    private object NodeChoice(Settings settings, SiteConfig site)
+    {
+        try
+        {
+            var choice = NodeVersions.Choose(settings, new RuntimeStore(home), site);
+            return new { choice.Source, version = choice.Runtime?.Version ?? "", choice.File, choice.Missing };
+        }
+        catch (VhostelException)
+        {
+            return new { source = "site", version = "", file = "", missing = site.Node };
+        }
     }
 
     private void OpenTerminal(SiteConfig site)

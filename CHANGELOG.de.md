@@ -2,6 +2,19 @@
 
 Die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.4.0] - 2026-12-17
+
+### Neu
+
+- Mehrere Node.js-Versionen nebeneinander, ab Linie 10, mit Standardversion und Liste der LTS-Linien auf der Seite Versionen.
+- Node.js-Version aus `.nvmrc`, `.node-version` oder `package.json` eines Projekts, mit Schaltfläche zum Herunterladen einer fehlenden.
+- Globale npm-Pakete getrennt für jede Node.js-Linie, im Programmverzeichnis; Aktualisierungen entfernen sie nicht.
+- Befehle `vhostel node`, `npm` und `npx`, die die Version des aktuellen Projekts verwenden.
+
+### Geändert
+
+- Eine Website ohne eigene Node.js-Version folgt zuerst den Dateien des Projekts und der Standardversion, erst danach der Version aus Windows.
+
 ## [0.3.0] - 2026-12-17
 
 ### Neu
@@ -80,6 +93,7 @@ Erste öffentliche Version.
 - Installationsprogramm, das fehlende Microsoft-Pakete herunterlädt.
 - Autostart mit Windows, Statussymbol neben der Uhr und der Befehl `vhostel` im Terminal.
 
+[0.4.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.1.0

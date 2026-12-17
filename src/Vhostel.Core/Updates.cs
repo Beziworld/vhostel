@@ -52,7 +52,7 @@ public sealed class Updates(Home home, string commandLineTool)
         return component switch
         {
             "php" => [.. home.LoadSites().Select(site => (site.Domain, site.Php == "" ? standard : site.Php))],
-            "node" => [.. home.LoadSites().Where(site => site.Node != "").Select(site => (site.Domain, site.Node))],
+            "node" => new Operations(home).NodeUsers(),
             _ => [.. home.LoadServices().Where(service => service.Component == component).Select(service => (service.Name, DataFiles.Specification(home, home.LoadRecipes()[component], service)))],
         };
     }

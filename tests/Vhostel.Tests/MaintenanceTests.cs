@@ -157,6 +157,53 @@ public sealed class MaintenanceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("v20.11.1", "20.11.1")]
+    [InlineData("22", "22")]
+    [InlineData("lts/iron", "20")]
+    [InlineData("lts/*", "")]
+    [InlineData("^20.1.0", "20")]
+    [InlineData("~20.3.1", "20.3")]
+    [InlineData("20.x", "20")]
+    [InlineData(">=18", "")]
+    [InlineData("18 || 20", "")]
+    public void Node_version_of_a_project_is_understood(string text, string expected) => Assert.Equal(expected, NodeVersions.Normalize(text));
+
+    [Fact]
+    public void Node_version_follows_the_site_then_the_project_then_the_default()
+    {
+        foreach (var version in new[] { "18.20.8", "20.20.2", "24.24.0" })
+        {
+            var store = Directory.CreateDirectory(Path.Combine(_home.Runtimes, "node", version)).FullName;
+            File.WriteAllText(Path.Combine(store, "vhostel-runtime.yml"), $"id: node\nversion: \"{version}\"\n");
+        }
+
+        var project = Directory.CreateDirectory(Path.Combine(_directory, "project")).FullName;
+        NodeChoice Choose(string own, string standard) =>
+            NodeVersions.Choose(new Settings { Node = standard }, new RuntimeStore(_home), new SiteConfig { Domain = "a.test", Path = project, Node = own });
+
+        Assert.Null(Choose("", "").Runtime);
+        Assert.Equal("24.24.0", Choose("", "24").Runtime?.Version);
+        File.WriteAllText(Path.Combine(project, "package.json"), """{"engines":{"node":"^18"}}""");
+        Assert.Equal("18.20.8", Choose("", "24").Runtime?.Version);
+        File.WriteAllText(Path.Combine(project, ".nvmrc"), "v20\n");
+        Assert.Equal("20.20.2", Choose("", "24").Runtime?.Version);
+        Assert.Equal("24.24.0", Choose("24", "").Runtime?.Version);
+        Assert.Null(Choose("system", "24").Runtime);
+        File.WriteAllText(Path.Combine(project, ".nvmrc"), "16.1.0\n");
+        Assert.Equal(("24.24.0", "16.1.0"), (Choose("", "24").Runtime!.Version, Choose("", "24").Missing));
+    }
+
+    [Fact]
+    public void Node_lines_contain_stable_releases_for_windows()
+    {
+        var lines = NodeVersions.ParseLines("""
+            [{"version":"v27.0.0-alpha.1","files":["win-x64-zip"],"lts":false},{"version":"v26.15.0","files":["win-x64-zip"],"lts":"Lithium"},
+             {"version":"v26.14.0","files":["win-x64-zip"],"lts":false},{"version":"v25.9.0","files":["linux-x64"],"lts":false},{"version":"v8.1.0","files":["win-x64-zip"],"lts":false}]
+            """);
+        Assert.Equal([new NodeLine("26", "26.15.0", true)], lines);
+    }
+
+    [Theory]
     [InlineData("https://shop.test/pl/", "http://127.77.1.2/pl/")]
     [InlineData("/login?next=1", "http://127.77.1.2/login?next=1")]
     [InlineData("https://accounts.example.com/", null)]
