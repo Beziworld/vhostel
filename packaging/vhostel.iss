@@ -66,9 +66,30 @@ de.PackageFailed=Paket %1 konnte nicht installiert werden. Sie können es späte
 pl.AsciiOnly=PHP nie działa w katalogu z polskimi znakami. Wybierz ścieżkę bez nich, np. D:\Vhostel. Projekty mogą leżeć w dowolnym katalogu.
 en.AsciiOnly=PHP does not work in a directory with non-English characters. Choose a path such as D:\Vhostel. Projects may be stored anywhere.
 de.AsciiOnly=PHP funktioniert nicht in einem Verzeichnis mit Umlauten oder anderen Sonderzeichen. Wählen Sie einen Pfad wie D:\Vhostel. Projekte dürfen in jedem Verzeichnis liegen.
-pl.DataStays=Pobrane wersje, bazy danych i ustawienia pozostaną w katalogu %1. Możesz go później usunąć ręcznie.
-en.DataStays=Downloaded versions, databases and settings will stay in %1. You can delete that directory later.
-de.DataStays=Heruntergeladene Versionen, Datenbanken und Einstellungen bleiben in %1. Sie können das Verzeichnis später löschen.
+pl.RemoveTitle=Co zrobić z pobranymi składnikami i danymi?
+en.RemoveTitle=What should happen to the downloaded components and data?
+de.RemoveTitle=Was soll mit den heruntergeladenen Komponenten und Daten geschehen?
+pl.RemoveText=Leżą w katalogu %1. Pliki Twoich stron pozostaną w każdym przypadku.
+en.RemoveText=They are stored in %1. Files of your sites stay in every case.
+de.RemoveText=Sie liegen in %1. Dateien Ihrer Websites bleiben in jedem Fall erhalten.
+pl.RemoveComponents=Usuń składniki%nPHP, serwery i narzędzia. Bazy danych i ustawienia zostaną.
+en.RemoveComponents=Remove components%nPHP, servers and tools. Databases and settings stay.
+de.RemoveComponents=Komponenten entfernen%nPHP, Server und Werkzeuge. Datenbanken und Einstellungen bleiben.
+pl.RemoveEverything=Usuń wszystko%nTakże bazy danych, ich kopie i ustawienia.
+en.RemoveEverything=Remove everything%nIncluding databases, their copies and settings.
+de.RemoveEverything=Alles entfernen%nAuch Datenbanken, ihre Kopien und Einstellungen.
+pl.RemoveNothing=Zostaw wszystko%nPo ponownej instalacji Vhostel będzie działał jak teraz.
+en.RemoveNothing=Keep everything%nAfter another installation Vhostel will work as it does now.
+de.RemoveNothing=Alles behalten%nNach einer erneuten Installation funktioniert Vhostel wie jetzt.
+pl.RemoveConfirm=Bazy danych, ich kopie i ustawienia zostaną trwale usunięte. Tego nie da się cofnąć. Usunąć wszystko?
+en.RemoveConfirm=Databases, their copies and settings will be deleted permanently. This cannot be undone. Remove everything?
+de.RemoveConfirm=Datenbanken, ihre Kopien und Einstellungen werden endgültig gelöscht. Das lässt sich nicht rückgängig machen. Alles entfernen?
+pl.Closing=Zamykanie Vhostela i usuwanie wybranych danych...
+en.Closing=Closing Vhostel and removing the selected data...
+de.Closing=Vhostel wird geschlossen und die gewählten Daten werden entfernt...
+pl.RemoveIncomplete=Części plików nie udało się usunąć. Sprawdź katalog %1.
+en.RemoveIncomplete=Some files could not be removed. Check the directory %1.
+de.RemoveIncomplete=Einige Dateien konnten nicht entfernt werden. Prüfen Sie das Verzeichnis %1.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -81,33 +102,61 @@ Name: "webview2"; Description: "{cm:WebView}"; GroupDescription: "{cm:PackagesGr
 Source: "..\dist\app\*"; DestDir: "{app}"; Excludes: "*.pdb,*.xml"; Flags: ignoreversion recursesubdirs
 
 ; Downloaded versions, databases and settings. The program files themselves stay read-only for users.
-; The directory is not listed for removal, so uninstalling keeps the databases.
+; The uninstaller asks what to do with this directory, therefore it is never removed automatically.
 [Dirs]
 Name: "{app}\environment"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [Icons]
-Name: "{group}\Vhostel"; Filename: "{app}\Vhostel.App.exe"; AppUserModelID: "Beziworld.Vhostel"
-Name: "{autodesktop}\Vhostel"; Filename: "{app}\Vhostel.App.exe"; Tasks: desktopicon; AppUserModelID: "Beziworld.Vhostel"
+Name: "{group}\Vhostel"; Filename: "{app}\Vhostel.App.exe"; AppUserModelID: "Vhostel"
+Name: "{autodesktop}\Vhostel"; Filename: "{app}\Vhostel.App.exe"; Tasks: desktopicon; AppUserModelID: "Vhostel"
 
 ; Name and logo used by notifications; written by the program on its first start.
 [Registry]
-Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Beziworld.Vhostel"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Vhostel"; Flags: dontcreatekey uninsdeletekey
+; Identifier of earlier versions.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Beziworld.Vhostel"; ValueType: none; Flags: deletekey
 
 [Run]
 Filename: "{app}\vhostel.exe"; Parameters: "autostart on"; Flags: runhidden runasoriginaluser; Tasks: autostart
 Filename: "{app}\Vhostel.App.exe"; Description: "{cm:LaunchProgram,Vhostel}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
-[UninstallRun]
-Filename: "{app}\vhostel.exe"; Parameters: "autostart remove"; Flags: runhidden; RunOnceId: "Autostart"
-Filename: "{app}\vhostel.exe"; Parameters: "stop"; Flags: runhidden; RunOnceId: "Stop"
-Filename: "{app}\vhostel.exe"; Parameters: "dns --elevated off"; Flags: runhidden; RunOnceId: "Dns"
-Filename: "{app}\vhostel.exe"; Parameters: "hosts clear"; Flags: runhidden; RunOnceId: "Hosts"
-Filename: "{app}\vhostel.exe"; Parameters: "defender --elevated off"; Flags: runhidden; RunOnceId: "Defender"
-
 [Code]
-function InitializeUninstall: Boolean;
+{ Closing the question without an answer, and an unattended removal, keep all data. }
+function ChosenRemoval: String;
+var
+  Data: String;
 begin
-  Result := SuppressibleMsgBox(FmtMessage(CustomMessage('DataStays'), [ExpandConstant('{app}\environment')]), mbInformation, MB_OKCANCEL, IDOK) = IDOK;
+  Result := 'nothing';
+  Data := ExpandConstant('{app}\environment');
+  if UninstallSilent or not DirExists(Data) then
+    Exit;
+  case TaskDialogMsgBox(CustomMessage('RemoveTitle'), FmtMessage(CustomMessage('RemoveText'), [Data]), mbConfirmation, MB_YESNOCANCEL, [CustomMessage('RemoveComponents'), CustomMessage('RemoveEverything'), CustomMessage('RemoveNothing')], 0) of
+    IDYES: Result := 'components';
+    IDNO: if MsgBox(CustomMessage('RemoveConfirm'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        Result := 'everything';
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Arguments: String;
+  Code: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { The program closes itself, reverses its changes in Windows and removes the data while its files still exist. }
+    Arguments := '--home "' + ExpandConstant('{app}\environment') + '" remove-program ' + ChosenRemoval;
+    if UninstallSilent then
+      Arguments := Arguments + ' --silent';
+    UninstallProgressForm.StatusLabel.Caption := CustomMessage('Closing');
+    if (not Exec(ExpandConstant('{app}\vhostel.exe'), Arguments, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0)) and not UninstallSilent then
+      MsgBox(FmtMessage(CustomMessage('RemoveIncomplete'), [ExpandConstant('{app}\environment')]), mbInformation, MB_OK);
+  end;
+  if CurUninstallStep = usPostUninstall then
+  begin
+    DeleteFile(ExpandConstant('{app}\uninstalled.marker'));
+    RemoveDir(ExpandConstant('{app}'));
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -151,12 +200,13 @@ begin
   end;
 end;
 
-{ Files in use would block the update, so running services are stopped first. }
+{ Files in use would block the update, so the program and its services are closed first. Versions without the command "shutdown" only stop the services. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   if FileExists(ExpandConstant('{app}\vhostel.exe')) then
-    ExecAsOriginalUser(ExpandConstant('{app}\vhostel.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if not ExecAsOriginalUser(ExpandConstant('{app}\vhostel.exe'), 'shutdown', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      ExecAsOriginalUser(ExpandConstant('{app}\vhostel.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;

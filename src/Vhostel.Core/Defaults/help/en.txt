@@ -1,4 +1,4 @@
-Vhostel: local PHP sites, each with its own version and configuration
+Vhostel: local web server with databases, every site with its own PHP version and configuration
 
 Versions
   vhostel available php            versions available from official sources
@@ -9,6 +9,8 @@ Versions
 
 Sites
   vhostel site add <directory> [--domain shop.test] [--php 8.5] [--profile wordpress] [--docroot public] [--server apache|nginx+apache]
+  vhostel site add <directory> --command "npm run dev"   site with its own server (Node.js, Python); the PORT variable holds the port
+  vhostel site command <domain> "npm start"   change the start command
   vhostel site php <domain> 7.4    change the PHP version
   vhostel site path <domain> D:\shop   change the site directory
   vhostel site docroot <domain> public   root folder visible in the browser ("." is the site directory)

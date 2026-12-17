@@ -6,7 +6,7 @@ namespace Vhostel.App;
 
 internal static partial class Program
 {
-    private const string Identity = "Beziworld.Vhostel";
+    private const string Identity = "Vhostel";
 
     [STAThread]
     private static void Main(string[] args)
@@ -37,9 +37,12 @@ internal static partial class Program
         }
 
         using var window = new MainWindow(home, args.Contains("--tray"));
+        using var exit = new EventWaitHandle(false, EventResetMode.AutoReset, Uninstaller.ExitEvent(home));
+        var closing = ThreadPool.RegisterWaitForSingleObject(exit, (_, _) => window.ExitFromBackground(), null, Timeout.Infinite, true);
         var registration = ThreadPool.RegisterWaitForSingleObject(activate, (_, _) => window.ShowFromBackground(), null, Timeout.Infinite, false);
         Application.Run(window);
         registration.Unregister(null);
+        closing.Unregister(null);
     }
 
     /** <summary>Gives notifications the program's name and logo instead of the executable name and a generic icon.</summary> */

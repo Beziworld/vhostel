@@ -165,7 +165,12 @@ public static class Services
         }
 
         var custom = Quote(Path.Combine(home.Root, "config", "phpmyadmin.php"));
-        return text.Append($"if (is_file({custom})) {{\n    include {custom};\n}}\n").ToString().ReplaceLineEndings("\n");
+        text.Append($"if (is_file({custom})) {{\n    include {custom};\n}}\n");
+
+        // Without any server phpMyAdmin would ask for a login and password that cannot exist.
+        var message = Tr("Żaden serwer MariaDB ani MySQL nie działa. Uruchom go albo dodaj w Vhostelu, w zakładce Usługi, i odśwież tę stronę.");
+        text.Append($"if (empty($cfg['Servers'])) {{\n    header('Content-Type: text/html; charset=utf-8');\n    exit({Quote($"<!doctype html><title>phpMyAdmin</title><p style=\"font:18px system-ui;max-width:36em;margin:15vh auto\">{message}</p>")});\n}}\n");
+        return text.ToString().ReplaceLineEndings("\n");
     }
 
     private static void WritePhpMyAdminConfig(Home home, IReadOnlyCollection<Endpoint> endpoints)

@@ -2,6 +2,29 @@
 
 Die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.5.0] - 2026-12-17
+
+### Hinzugefügt
+
+- Websites mit eigenem Server: Node.js-Projekte (Vite, Next.js, Express und andere) sowie jedes andere Programm, etwa Django, Flask oder FastAPI. Vhostel schlägt den Startbefehl vor und überwacht ihn, wählt den Port und ergänzt die Domain mit HTTPS, auch für WebSocket-Verbindungen. Python selbst muss in Windows oder im Verzeichnis .venv des Projekts installiert sein.
+
+### Geändert
+
+- PHP, phpMyAdmin und Adminer laden fehlendes nginx und PHP mit herunter, und die Dienste starten sofort.
+- Die Endung der Domains (.test, .local, .lan, .internal) wird in den Einstellungen gewählt.
+- Benutzername und Passwort eines Datenbankservers stehen neben seiner Adresse.
+- Das Deinstallationsprogramm fragt, ob alles behalten, heruntergeladene Komponenten entfernt oder alles einschließlich Datenbanken entfernt werden soll. Dateien der Websites bleiben immer erhalten.
+
+### Behoben
+
+- Ein Verzeichnis ohne index.php oder index.html zeigt eine Erklärung statt nur 403.
+- phpMyAdmin ohne Datenbankserver erklärt, was fehlt, statt nach einem Passwort zu fragen, und Vhostel bietet die Installation von MariaDB an.
+- Der Hinweis auf nicht vertrauenswürdiges lokales HTTPS erscheint auch, wenn nur phpMyAdmin oder Adminer installiert ist.
+- Benachrichtigungen zeigen den Namen Vhostel statt einer technischen Kennung.
+- Die Übersicht zeigt eine neu installierte Version sofort.
+- Die Deinstallation schließt das Programm vollständig, einschließlich des Symbols im Infobereich. Dasselbe gilt für Aktualisierungen.
+- Die Deinstallation entfernt das lokale Zertifikat aus den vertrauenswürdigen.
+
 ## [0.4.0] - 2026-12-17
 
 ### Neu
@@ -93,6 +116,7 @@ Erste öffentliche Version.
 - Installationsprogramm, das fehlende Microsoft-Pakete herunterlädt.
 - Autostart mit Windows, Statussymbol neben der Uhr und der Befehl `vhostel` im Terminal.
 
+[0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.2.0

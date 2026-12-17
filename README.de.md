@@ -2,11 +2,12 @@
 
 [English](README.md) · [Polski](README.pl.md)
 
-Lokale PHP-Umgebung für Windows. Jede Website hat ihre eigene PHP-Version, eigene Einstellungen und eine HTTPS-Adresse. WordPress, Joomla, Laravel und jede andere PHP-Anwendung laufen nebeneinander.
+Lokaler Webserver für Windows: nginx oder Apache, PHP, Datenbanken, Redis, Node.js und E-Mail in einem Programm. Jede Website hat ihre eigene PHP-Version, eigene Einstellungen und eine HTTPS-Adresse. WordPress, Joomla, Laravel und jede andere PHP-Anwendung laufen nebeneinander.
 
 - **PHP 5.6 bis 8.6**, viele Versionen gleichzeitig, heruntergeladen von php.net
 - **MariaDB, MySQL, PostgreSQL, MongoDB, Redis, Mailpit, phpMyAdmin und Adminer**, heruntergeladen von den Herstellern
 - **Fertige Anwendungen**: WordPress, Drupal, Joomla, PrestaShop, phpBB, Moodle, MediaWiki, Laravel, Symfony und über 30 weitere oder ein beliebiges Composer-Paket
+- **Node.js-Websites** neben PHP: Vite, Next.js, Express oder jedes andere Programm mit eigenem Server, auch in Python, mit Domain und HTTPS
 - **Composer** inbegriffen: wird mit PHP installiert, verfügbar im Terminal jeder Website und als Schaltflächen in ihren Einstellungen
 - **Datenbanken**: Import, Export und Sicherungen
 - **Aktualisierung** von PHP, Datenbanken und des Programms selbst, auch über mehrere Versionslinien

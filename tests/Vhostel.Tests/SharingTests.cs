@@ -94,6 +94,42 @@ public sealed class SharingTests : IDisposable
         Assert.Throws<VhostelException>(() => RuntimeStore.ParseChecksum(new string('C', 128), source));
     }
 
+    [Theory]
+    [InlineData("{\"scripts\":{\"dev\":\"vite\"}}", "npm run dev -- --host 127.0.0.1 --port %PORT%")]
+    [InlineData("{\"scripts\":{\"dev\":\"next dev --turbo\"}}", "npm run dev -- -H 127.0.0.1")]
+    [InlineData("{\"scripts\":{\"start\":\"node index.js\"}}", "npm run start")]
+    [InlineData("{\"scripts\":{\"build\":\"vite build\"}}", null)]
+    [InlineData("broken", null)]
+    public void Start_command_is_suggested_from_the_project(string package, string? expected)
+    {
+        var project = Directory.CreateDirectory(Path.Combine(_root, "front")).FullName;
+        File.WriteAllText(Path.Combine(project, "package.json"), package);
+
+        Assert.Equal(expected, AppServer.Suggest(project)?.Command);
+        File.WriteAllText(Path.Combine(project, "index.php"), "");
+        Assert.Null(AppServer.Suggest(project));
+    }
+
+    [Fact]
+    public void Site_with_its_own_server_is_forwarded_without_php()
+    {
+        var project = Directory.CreateDirectory(Path.Combine(_root, "front")).FullName;
+        File.WriteAllText(Path.Combine(project, "package.json"), "{\"scripts\":{\"dev\":\"vite\"},\"devDependencies\":{\"vite\":\"7\"}}");
+        Assert.Equal("node", _operations.AddSite(project, "front.test").Site.Profile);
+        Assert.True(AppServer.NeedsPackages(project));
+
+        var plan = Plan.Build(_home);
+        var site = plan.Sites.Single(item => item.Site.Domain == "front.test") with { AppPort = 8105 };
+        var nginx = NginxConfig.Site(_home, plan, site, new FrontPorts(80, 443), null);
+
+        Assert.DoesNotContain(site.Pool, plan.Pools);
+        Assert.Contains("proxy_pass http://127.0.0.1:8105", nginx);
+        Assert.DoesNotContain("{{", nginx);
+        _operations.SetCommand("front.test", "npm run dev -- --name \"a b\" --port %PORT%", 3000);
+        Assert.Equal(("npm run dev -- --name \"a b\" --port %PORT%", 3000), (_home.LoadSites().Single(item => item.Domain == "front.test") is var saved ? (saved.Command, saved.Port) : default));
+        Assert.Throws<VhostelException>(() => _operations.SetCommand("front.test", "", 0));
+    }
+
     [Fact]
     public void Apache_site_requires_the_server_and_is_forwarded_by_nginx()
     {

@@ -99,7 +99,16 @@ public sealed class SiteConfig
     public string Server { get; set; } = "";
 
     [YamlIgnore]
-    public bool UsesApache => Server is ApacheConfig.Server or ApacheConfig.Hybrid;
+    public bool UsesApache => !UsesCommand && Server is (ApacheConfig.Server or ApacheConfig.Hybrid);
+
+    /** <summary>Starts a server brought by the project, for example "npm run dev"; nginx forwards all requests to it.</summary> */
+    public string Command { get; set; } = "";
+
+    /** <summary>Port of that server; zero lets Vhostel choose one and pass it in the PORT variable.</summary> */
+    public int Port { get; set; }
+
+    [YamlIgnore]
+    public bool UsesCommand => Command != "";
 
     [YamlMember(DefaultValuesHandling = DefaultValuesHandling.Preserve)]
     public bool Https { get; set; } = true;

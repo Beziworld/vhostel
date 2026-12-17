@@ -12,7 +12,7 @@ public sealed record AutostartMode(bool Services, bool Tray);
 /** <summary>User-level operations shared by the command line and the desktop application.</summary> */
 public sealed class Operations(Home home)
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    internal const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     /** <summary>What happens after signing in to Windows.</summary> */
     public static AutostartMode Autostart
@@ -47,6 +47,7 @@ public sealed class Operations(Home home)
     public async Task<Runtime> InstallAsync(Recipe recipe, string version, Action<string> log, Action<int>? progress = null)
     {
         var store = new RuntimeStore(home);
+        await EnsureWebAsync(recipe, store, log, progress);
         KeepDefaultPhp(recipe, store);
         var runtime = await CompleteAsync(recipe, await store.InstallAsync(recipe, version, log, progress), store);
         if (recipe.Id == "php")
@@ -68,8 +69,30 @@ public sealed class Operations(Home home)
     public async Task<Runtime> ImportAsync(Recipe recipe, string path)
     {
         var store = new RuntimeStore(home);
+        await EnsureWebAsync(recipe, store, _ => { }, null);
         KeepDefaultPhp(recipe, store);
         return await CompleteAsync(recipe, store.Import(recipe, path), store);
+    }
+
+    /** <summary>PHP is useless without nginx, and web panels need both, therefore missing parts are downloaded together with them.</summary> */
+    private async Task EnsureWebAsync(Recipe recipe, RuntimeStore store, Action<string> log, Action<int>? progress)
+    {
+        var isPanel = recipe.Id is "phpmyadmin" or "adminer";
+        if (recipe.Id != "php" && !isPanel)
+        {
+            return;
+        }
+
+        var recipes = home.LoadRecipes();
+        if (store.List("nginx").Count == 0)
+        {
+            await store.InstallAsync(recipes["nginx"], "", log, progress);
+        }
+
+        if (isPanel && !store.List("php").Any(runtime => RuntimeStore.ParseVersion(runtime.Version) >= new Version(7, 4)))
+        {
+            await InstallAsync(recipes["php"], "8.5", log, progress);
+        }
     }
 
     /** <summary>Sites without their own version would otherwise move to every newer line as soon as it is added for another site.</summary> */
@@ -159,21 +182,27 @@ public sealed class Operations(Home home)
     public void RemoveService(string name) => File.Delete(ExistingService(name));
 
     /** <summary>Fills omitted values by inspecting the project directory, without saving anything.</summary> */
-    public SitePlan PrepareSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null, string server = "")
+    public SitePlan PrepareSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null, string server = "", string command = "")
     {
         path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var settings = home.LoadSettings();
+        if (command == "" && (profile is null ? docroot is null : AppServer.Profiles.Contains(profile)) && Directory.Exists(path) && AppServer.Suggest(path) is { } suggestion)
+        {
+            (profile, command) = (suggestion.Profile, suggestion.Command);
+        }
+
         var site = new SiteConfig
         {
             Path = path,
             Domain = string.IsNullOrWhiteSpace(domain) ? SuggestDomain(path, settings.Tld) : domain.Trim().ToLowerInvariant(),
             Php = php ?? "",
             Profile = profile ?? "",
-            Docroot = docroot ?? "",
+            Docroot = docroot ?? (command == "" ? "" : "."),
             Server = server,
+            Command = command,
         };
         var plan = Plan.BuildSite(home, settings, new RuntimeStore(home), home.LoadProfiles(), site);
-        if (docroot is null && plan.Profile.Docroot == "" && Plan.PublicDirectories(path) is [not ".", ..] found)
+        if (docroot is null && command == "" && plan.Profile.Docroot == "" && Plan.PublicDirectories(path) is [not ".", ..] found)
         {
             site.Docroot = found[0];
             plan = Plan.BuildSite(home, settings, new RuntimeStore(home), home.LoadProfiles(), site);
@@ -183,9 +212,9 @@ public sealed class Operations(Home home)
         return plan;
     }
 
-    public SitePlan AddSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null, string server = "")
+    public SitePlan AddSite(string path, string? domain = null, string? php = null, string? profile = null, string? docroot = null, string server = "", string command = "")
     {
-        var plan = PrepareSite(path, domain, php, profile, docroot, server);
+        var plan = PrepareSite(path, domain, php, profile, docroot, server, command);
         home.CreateSite(plan.Site);
         return plan;
     }
@@ -243,6 +272,13 @@ public sealed class Operations(Home home)
         SaveSite(domain, Home.SetScalar(File.ReadAllText(file), "server", server));
     }
 
+    /** <summary>Changes the command and the port of the server brought by the project; port zero is chosen automatically.</summary> */
+    public void SetCommand(string domain, string command, int port)
+    {
+        var file = ExistingSite(domain);
+        SaveSite(domain, Home.SetScalar(Home.SetScalar(File.ReadAllText(file), "port", port.ToString()), "command", command.Trim()));
+    }
+
     /** <summary>Remembers which database belongs to a site; the application itself is not changed.</summary> */
     public void LinkDatabase(string domain, string server, string database)
     {
@@ -288,6 +324,22 @@ public sealed class Operations(Home home)
     /** <summary>Sets how long PHP waits without traffic on the sites before it releases memory; 0 keeps it running.</summary> */
     public void SetIdle(int minutes) =>
         SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "phpIdleMinutes", minutes.ToString()));
+
+    /** <summary>Changes the ending of suggested domains and of web panels; existing sites keep their addresses.</summary> */
+    public void SetTld(string tld, string commandLineTool)
+    {
+        if (!Validation.LocalTlds.Contains(tld))
+        {
+            throw new VhostelException($"Nieobsługiwana końcówka domen: {tld}. Dostępne: {string.Join(", ", Validation.LocalTlds)}");
+        }
+
+        var old = home.LoadSettings();
+        SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "tld", tld));
+        if (tld != old.Tld && LocalDns.IsRegistered(old.Address, old.Tld))
+        {
+            Elevation.Run(home, commandLineTool, "dns --elevated on", $"Windows nie przyjął reguły DNS dla domen .{tld}.");
+        }
+    }
 
     public void SetUpdateCheck(bool enabled) =>
         SaveSettings(Home.SetScalar(File.ReadAllText(home.SettingsFile), "updateCheck", enabled ? "true" : "false"));
@@ -353,6 +405,7 @@ public sealed class Operations(Home home)
         var plan = Plan.Build(home);
         var site = plan.Sites.FirstOrDefault(item => item.Site.Domain == domain)
             ?? throw new VhostelException(plan.Problems.FirstOrDefault(p => p.StartsWith(domain + ":", StringComparison.Ordinal)) ?? Tr($"Strona {domain} jest wyłączona."));
+        site = site with { AppPort = site.Site.Port == 0 ? AppServer.FirstPort : site.Site.Port };
         var certificate = site.Site.Https ? new Certificates(home).Ensure([.. site.Site.Names]) : null;
         // Internal ports are the preferred ones; a running environment may have chosen others.
         var front = new FrontPorts(plan.Settings.HttpPort, plan.Settings.HttpsPort) { Apache = (Engine.FirstApachePort, Engine.FirstApachePort + 1) };
@@ -371,7 +424,14 @@ public sealed class Operations(Home home)
     public List<string> StaleHosts() => [.. HostsFile.Managed(HostsFile.Read()).Except(HostNames(_ => true), StringComparer.OrdinalIgnoreCase)];
 
     /** <summary>Removes all entries written by the program; requires administrator rights.</summary> */
-    public void ClearHosts() => WriteHosts(HostsFile.Render(HostsFile.Read(), home.LoadSettings().Address, []));
+    public void ClearHosts()
+    {
+        var current = HostsFile.Read();
+        if (HostsFile.Render(current, home.LoadSettings().Address, []) is var content && content.ReplaceLineEndings("\n").TrimEnd() != current.ReplaceLineEndings("\n").TrimEnd())
+        {
+            WriteHosts(content);
+        }
+    }
 
     /** <summary>Updates the hosts file, asking Windows for elevation when it is required.</summary> */
     public void UpdateHosts(string commandLineTool)

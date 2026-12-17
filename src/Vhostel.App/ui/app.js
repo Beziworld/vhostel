@@ -120,7 +120,14 @@ async function checkUpdates(force) {
 }
 
 /** Address that opens in a browser right now: the domain, or the site's own IP while the hosts file lacks an entry. */
-function addressOf(site) { return store.state.missingHosts.includes(site.domain) ? site.directUrl : site.url; }
+function addressOf(site) {
+  // Web panels are opened without HTTPS until the certificate is trusted, so that no warning of the browser stands in the way.
+  const isPanel = !store.state.sites.some((item) => item.domain === site.domain);
+  return store.state.missingHosts.includes(site.domain) || (isPanel && !store.state.trusted) ? site.directUrl : site.url;
+}
+
+/** Web panel of databases installed next to the sites, or undefined when it does not work now. */
+function panelSite(id) { return store.state.common.snapshot?.sites.find((item) => item.domain.startsWith(id + '.')); }
 
 const common = {
   computed: {
@@ -133,9 +140,11 @@ const common = {
     missingPackages() { return store.state.common.packages.filter((item) => !item.installed); },
   },
   methods: {
-    t, addressOf,
+    t, addressOf, panelSite,
     /** Progress of a download; unpacking follows it and reports nothing. */
     stage(key) { const percent = store.progress[key] ?? 0; return percent < 100 ? `${percent}%` : t('rozpakowywanie'); },
+    /** What serves a site: PHP with its version or a server of the project. */
+    engineOf(site) { return site.command ? { node: 'Node.js', python: 'Python' }[site.profile] ?? t('własny serwer') : 'PHP ' + (this.live(site.domain)?.php || site.php || t('domyślne')); },
     live(domain) { return store.state.common.snapshot?.sites.find((site) => site.domain === domain); },
     /** Opens a site; services that do not start with the program are started first. */
     async openSite(site) {
@@ -178,7 +187,7 @@ function connection(endpoint, database = '', profile = '') {
 /** Address of an installed web panel that manages the given server, or one of its databases. */
 function panelsOf(endpoint, database = '') {
   const { common } = store.state;
-  const tool = (id) => { const site = common.snapshot.sites.find((item) => item.domain.startsWith(id + '.')); return site && addressOf(site); };
+  const tool = (id) => { const site = panelSite(id); return site && addressOf(site); };
   const panels = [];
   const driver = { mysql: ['server', 'root'], postgres: ['pgsql', 'postgres'] }[endpoint.scheme];
   if (endpoint.scheme === 'mysql' && tool('phpmyadmin')) {
@@ -201,6 +210,11 @@ const ServiceRow = {
     /** Explains why a stopped service with its own autostart turned on did not start. */
     waiting() { return this.state === 'stopped' && this.service?.autostart && !this.service.starts ? t`nie startuje sama, autostart wyłączony w: ${this.service.users.join(', ')}` : ''; },
     endpoint() { return this.process?.endpoint; },
+    login() {
+      const user = { mysql: 'root', postgres: 'postgres' }[this.endpoint?.scheme];
+      if (!user) return '';
+      return this.endpoint.password ? t`login: ${user}, hasło: ${this.endpoint.password}` : t`login: ${user}, hasło puste`;
+    },
     manageable() { return this.state === 'running' && ['mysql', 'postgres', 'redis'].includes(this.endpoint?.scheme); },
     panels() {
       if (!this.endpoint || this.state !== 'running') return [];
@@ -221,7 +235,7 @@ const ServiceRow = {
   <div class="item service"><span class="dot" :class="state"></span>
     <div class="grow"><b class="ell">{{ title }}</b>
       <div v-if="process?.error" class="sub sel" style="color:var(--danger)">{{ process.error }}</div>
-      <div v-else-if="endpoint" class="sub mono sel">{{ endpoint.address }}:{{ endpoint.port }}</div>
+      <div v-else-if="endpoint" class="sub mono sel">{{ endpoint.address }}:{{ endpoint.port }}<template v-if="login">, {{ login }}</template></div>
       <div v-else-if="waiting" class="sub">{{ waiting }}</div>
       <div v-else class="sub"><slot>{{ process?.processId ? 'PID ' + process.processId : state === 'sleeping' ? stateName(state) : 'nie działa' }}</slot></div></div>
     <span v-if="process?.restarts" class="badge warn">wznowienia: {{ process.restarts }}</span>
@@ -273,9 +287,26 @@ const ProgramNotice = {
     <button class="btn sm main-btn" :disabled="store.busy.program" @click="self"><span v-if="store.busy.program" class="spin"></span>{{ store.busy.program ? (store.progress.program ?? 0) + '%' : 'Zainstaluj' }}</button></div>`,
 };
 
-const HomePage = {
-  components: { ProgramNotice, ServiceList }, mixins: [common],
+/** A database panel without any database server has nothing to show. */
+const PanelNotice = {
+  mixins: [common],
   computed: {
+    needed() {
+      const { runtimes, components } = store.state.common;
+      return runtimes.some((r) => ['phpmyadmin', 'adminer'].includes(r.component))
+        && !store.state.services.some((service) => ['mysql', 'postgres'].includes(components.find((item) => item.id === service.component)?.scheme));
+    },
+  },
+  methods: { install() { act('database', 'install', { component: 'mariadb', version: '' }, 'Zainstalowano MariaDB.'); } },
+  template: `
+  <div v-if="needed" class="notice warn"><icon name="db"/><div class="grow"><b>Brakuje serwera baz danych</b><div class="sub">phpMyAdmin i Adminer tylko pokazują bazy. Zainstaluj MariaDB, a zalogują się same: login root, hasło puste.</div></div>
+    <button class="btn main-btn" :disabled="store.busy.database" @click="install"><span v-if="store.busy.database" class="spin"></span>{{ store.busy.database ? stage('mariadb') : t('Zainstaluj MariaDB') }}</button></div>`,
+};
+
+const HomePage = {
+  components: { ProgramNotice, PanelNotice, ServiceList }, mixins: [common],
+  computed: {
+    untrusted() { return !store.state.trusted && (this.sites.some((s) => s.https) || store.state.common.snapshot?.sites.some((s) => s.url.startsWith('https:'))); },
     hasNginx() { return store.state.common.runtimes.some((r) => r.component === 'nginx'); },
     setupNeeded() { return !this.hasNginx || !this.php.length; },
   },
@@ -312,9 +343,10 @@ const HomePage = {
     <div v-for="text in store.state.common.snapshot?.problems" class="notice bad"><icon name="warn"/><span class="grow sel">{{ text }}</span></div>
 
     <div v-if="setupNeeded" class="notice warn">
-      <icon name="down"/><div class="grow"><b>Pierwsze uruchomienie</b><div class="sub">Potrzebne są nginx i co najmniej jedna wersja PHP. Pliki pochodzą z nginx.org i php.net.</div></div>
-      <button class="btn main-btn" :disabled="store.busy.setup" @click="prepare"><span v-if="store.busy.setup" class="spin"></span>Pobierz nginx i PHP 8.5</button>
+      <icon name="down"/><div class="grow"><b>{{ php.length ? 'Brakuje serwera nginx' : 'Pierwsze uruchomienie' }}</b><div class="sub">{{ php.length ? 'PHP jest gotowe, ale bez nginx strony się nie otworzą. Plik pochodzi z nginx.org.' : 'Potrzebne są nginx i co najmniej jedna wersja PHP. Pliki pochodzą z nginx.org i php.net.' }}</div></div>
+      <button class="btn main-btn" :disabled="store.busy.setup" @click="prepare"><span v-if="store.busy.setup" class="spin"></span>{{ php.length ? 'Pobierz nginx' : 'Pobierz nginx i PHP 8.5' }}</button>
     </div>
+    <panel-notice v-else/>
     <div v-for="item in missingPackages.filter((p) => p.id === 'vc14')" :key="item.id" class="notice warn">
       <icon name="down"/><div class="grow"><b>Brakuje pakietu {{ item.name }}</b><div class="sub">Potrzebują go: {{ item.purpose }}.</div></div>
       <button class="btn" @click="store.need = { id: item.id }">Pobierz i zainstaluj</button>
@@ -328,7 +360,7 @@ const HomePage = {
       <icon name="globe"/><div class="grow"><b>W pliku hosts są wpisy usuniętych stron</b><div class="sub ell">{{ store.state.staleHosts.join(', ') }}</div></div>
       <button class="btn" :disabled="store.busy.hosts" @click="act('hosts', 'hosts', {}, 'Usunięto zbędne wpisy.')">Usuń wpisy</button>
     </div>
-    <div v-if="!store.state.trusted && sites.some((s) => s.https)" class="notice warn">
+    <div v-if="untrusted" class="notice warn">
       <icon name="warn"/><div class="grow"><b>Przeglądarka nie ufa jeszcze lokalnemu HTTPS</b><div class="sub">Windows zapyta o zgodę na dodanie certyfikatu utworzonego na tym komputerze.</div></div>
       <button class="btn" :disabled="store.busy.trust" @click="act('trust', 'trust', {}, 'Certyfikat jest zaufany.')">Zaufaj certyfikatowi</button>
     </div>
@@ -345,7 +377,7 @@ const HomePage = {
           <span class="dot" :class="{ running: live(site.domain) }"></span>
           <div class="grow"><b>{{ site.domain }}</b><div class="sub ell mono">{{ site.path }}</div></div>
           <span class="badge">{{ site.profile }}</span>
-          <span class="badge info">PHP {{ live(site.domain)?.php ?? (site.php || 'domyślne') }}</span>
+          <span class="badge info">{{ engineOf(site) }}</span>
           <button class="btn icon ghost" title="Ustawienia strony" aria-label="Ustawienia strony" @click="store.site = site.domain; store.page = 'sites'"><icon name="cog"/></button>
           <button class="btn sm" :disabled="!live(site.domain)" @click="openSite(site)"><icon name="open"/>Otwórz</button>
         </div>
@@ -465,6 +497,30 @@ const ComposerBox = {
     <form class="row" @submit.prevent="run('require', 'Dodano pakiet do projektu.')"><input class="input mono" v-model.trim="name" spellcheck="false" aria-label="Pakiet do dodania" placeholder="np. monolog/monolog"><button class="btn" :disabled="!name || store.busy.composer">Dodaj pakiet</button></form>
     <small class="sub">Działa z wersją PHP tej strony. W jej terminalu jest też zwykłe polecenie composer.</small>
     <log-view channel="composer"/></div>`,
+};
+
+/** Start command of a site with its own server, such as Node.js or Python. */
+const CommandBox = {
+  components: { LogView }, mixins: [common],
+  props: ['site'],
+  data: () => ({ command: '', port: 0 }),
+  watch: { site: { immediate: true, handler(now, before) { if (now.domain !== before?.domain) store.logs.npm = []; if (now.domain !== before?.domain || now.command !== before?.command || now.port !== before?.port) { this.command = now.command; this.port = now.port || ''; } } } },
+  computed: {
+    process() { return this.processes.find((item) => item.name === this.site.domain + '/server'); },
+    changed() { return this.command !== this.site.command || (Number(this.port) || 0) !== this.site.port; },
+  },
+  methods: {
+    save() { act('command', 'setCommand', { domain: this.site.domain, command: this.command, port: Number(this.port) || 0 }, 'Zapisano polecenie startowe.'); },
+    install() { store.logs.npm = []; act('npm', 'npmInstall', { domain: this.site.domain }, 'Zainstalowano pakiety projektu.'); },
+  },
+  template: `
+  <div class="field"><span>Serwer projektu</span>
+    <form class="row" @submit.prevent="save"><input class="input mono" v-model.trim="command" spellcheck="false" aria-label="Polecenie startowe" placeholder="npm run dev"><input class="input mono" style="width:110px;flex:none" v-model.trim="port" inputmode="numeric" aria-label="Port" placeholder="port: auto"><button class="btn" :disabled="!changed || !command || store.busy.command">Zapisz</button></form>
+    <small class="sub">Vhostel pilnuje tego polecenia, a nginx przekazuje do niego ruch z domeny. Port podaje zmienna PORT, w poleceniu można użyć %PORT%. Wpisz własny tylko wtedy, gdy projekt ma go na stałe.</small>
+    <div v-if="process" class="row wrap"><span class="dot" :class="process.state"></span><span class="grow">{{ stateName(process.state) }}<template v-if="process.error">: {{ process.error }}</template></span>
+      <button class="btn sm" :disabled="store.busy['control' + process.name]" @click="act('control' + process.name, 'control', { action: 'restart', name: process.name })"><icon name="refresh"/>Uruchom ponownie</button></div>
+    <div v-if="site.npm" class="row wrap"><button class="btn sm" :class="{ 'main-btn': site.packages }" :disabled="store.busy.npm" @click="install"><span v-if="store.busy.npm" class="spin"></span><icon v-else name="down"/>Zainstaluj pakiety npm</button></div>
+    <log-view v-if="site.npm" channel="npm"/></div>`,
 };
 
 /** Switches between the ways of adding a site. */
@@ -901,7 +957,7 @@ const AgentPage = {
 };
 
 const SitesPage = {
-  components: { DocrootField, ServerField, SiteData, ComposerBox }, mixins: [common],
+  components: { DocrootField, ServerField, SiteData, ComposerBox, CommandBox }, mixins: [common],
   data: () => ({ search: '', part: 'ini', tab: store.tab, text: '', saved: '', effective: null, removing: false }),
   computed: {
     shown() { return this.sites.filter((site) => (site.domain + site.path).toLowerCase().includes(this.search.toLowerCase())); },
@@ -941,15 +997,15 @@ const SitesPage = {
   },
   template: `
   <div class="page">
-    <div class="head"><div><h1>Strony</h1><p class="sub">Każda ma własną wersję PHP i własne ustawienia.</p></div>
+    <div class="head"><div><h1>Strony</h1><p class="sub">Każda ma własną wersję PHP lub Node.js i własne ustawienia.</p></div>
       <button class="btn main-btn" @click="store.adding = 'project'" :disabled="!php.length"><icon name="plus"/>Dodaj stronę</button></div>
-    <div v-if="!sites.length" class="card empty"><icon name="globe"/><h2>Dodaj pierwszą stronę</h2><p class="sub">Wystarczy wskazać katalog. Vhostel rozpozna WordPressa, Joomlę, Laravela i Symfony.</p></div>
+    <div v-if="!sites.length" class="card empty"><icon name="globe"/><h2>Dodaj pierwszą stronę</h2><p class="sub">Wystarczy wskazać katalog. Vhostel rozpozna WordPressa, Joomlę, Laravela i Symfony oraz projekty Node.js.</p></div>
     <div v-else class="split">
       <div class="card site-list">
         <input class="input" v-model="search" placeholder="Szukaj strony" aria-label="Szukaj strony" style="margin-bottom:6px">
         <button v-for="site in shown" :key="site.domain" class="site" :class="{ on: site === current }" @click="store.site = site.domain">
           <span class="avatar">{{ site.domain.slice(0, 2) }}</span>
-          <span class="grow"><b class="ell">{{ site.domain }}</b><small>{{ site.profile }} · PHP {{ live(site.domain)?.php ?? (site.php || 'domyślne') }}</small></span>
+          <span class="grow"><b class="ell">{{ site.domain }}</b><small>{{ site.command ? engineOf(site) : site.profile + ' · ' + engineOf(site) }}</small></span>
           <span class="dot" :class="{ running: live(site.domain), failed: problem(site.domain) }"></span>
         </button>
       </div>
@@ -970,7 +1026,8 @@ const SitesPage = {
         </div>
 
         <div v-if="tab === 'general'" class="grid">
-          <div class="field"><span>Wersja PHP</span>
+          <command-box v-if="current.command" :site="current"/>
+          <div v-else class="field"><span>Wersja PHP</span>
             <div class="chips"><button v-for="version in lines" class="chip" :class="{ on: active === version || line(active || '0.0') === version }" :disabled="store.busy.php" @click="setPhp(version)">{{ version }}</button></div>
             <span v-if="!active">Używana jest domyślna: {{ live(current.domain)?.php ?? php[0]?.version }}</span>
             <div class="row wrap"><button class="btn sm" :disabled="!live(current.domain)" @click="store.upgrading = { kind: 'site', name: current.domain }"><icon name="refresh"/>Przejdź na nowszą, krok po kroku</button></div></div>
@@ -979,19 +1036,19 @@ const SitesPage = {
               <button v-if="!nodes.length && !current.nodeChoice.missing" class="chip" :disabled="store.busy.node" @click="act('node', 'install', { component: 'node', version: '24' }, 'Pobrano Node.js.')">{{ store.busy.node ? stage('node') : t('pobierz wersję 24') }}</button></div>
             <div v-if="current.nodeChoice.missing" class="row wrap"><span class="grow">{{ nodeMissing }}</span><button class="btn sm main-btn" :disabled="store.busy.node" @click="act('node', 'install', { component: 'node', version: current.nodeChoice.missing }, 'Pobrano Node.js.')"><span v-if="store.busy.node" class="spin"></span><icon v-else name="down"/>{{ store.busy.node ? stage('node') : t('Pobierz') }}</button></div>
             <small class="sub">{{ nodeInfo }}</small>
-            <small class="sub">Dotyczy terminala i procesów w tle tej strony. Inne wersje pobierzesz w zakładce Wersje.</small></div>
+            <small class="sub">Dotyczy serwera projektu, terminala i procesów w tle tej strony. Inne wersje pobierzesz w zakładce Wersje.</small></div>
           <composer-box v-if="current.composer" :site="current"/>
           <div class="field"><span>Katalog strony</span>
             <div class="row"><input class="input mono" :value="current.path" readonly aria-label="Katalog strony"><button class="btn" :disabled="store.busy.path" @click="act('path', 'pickPath', { domain: current.domain })"><icon name="folder"/>Zmień</button></div>
             <small class="sub">Tu leżą wszystkie pliki projektu.</small></div>
-          <docroot-field :path="current.path" :model-value="current.docroot" @update:model-value="setDocroot"/>
-          <server-field :model-value="current.server" @update:model-value="setServer"/>
+          <docroot-field v-if="!current.command" :path="current.path" :model-value="current.docroot" @update:model-value="setDocroot"/>
+          <server-field v-if="!current.command" :model-value="current.server" @update:model-value="setServer"/>
           <div><div class="setting"><div><b>Adres</b><span class="sub">{{ inHosts ? store.state.dns ? 'Domenę obsługuje lokalny DNS.' : 'Domena jest w pliku hosts.' : t('Domeny nie ma w pliku hosts, więc strona otwiera się pod adresem:') + ' ' + (live(current.domain)?.directUrl ?? 'IP') }}</span></div>
               <span v-if="inHosts" class="badge ok">{{ current.domain }}</span><button v-else class="btn sm" :disabled="store.busy.hosts" @click="act('hosts', 'hosts', {}, 'Domeny zapisane.')">Dopisz domenę</button></div>
             <div class="setting"><div><b>HTTPS</b><span class="sub">Zwykłe adresy http są przekierowywane.</span></div><toggle label="HTTPS" :model-value="current.https" @update:model-value="flag('https', $event)"/></div>
-            <div class="setting"><div><b>Izolacja strony</b><span class="sub">PHP tej strony ma własne procesy, sesje i pliki tymczasowe, a pliki czyta i zapisuje tylko w katalogu strony.</span></div><toggle label="Izolacja strony" :model-value="current.isolate" @update:model-value="flag('isolate', $event)"/></div>
+            <div v-if="!current.command" class="setting"><div><b>Izolacja strony</b><span class="sub">PHP tej strony ma własne procesy, sesje i pliki tymczasowe, a pliki czyta i zapisuje tylko w katalogu strony.</span></div><toggle label="Izolacja strony" :model-value="current.isolate" @update:model-value="flag('isolate', $event)"/></div>
             <div class="setting"><div><b>Autostart strony</b><span class="sub">Przypisana baza, Redis i procesy w tle startują razem z Vhostelem. Po wyłączeniu uruchomi je dopiero przycisk Otwórz lub Uruchom.</span></div><toggle label="Autostart strony" :model-value="current.autostart" @update:model-value="flag('autostart', $event)"/></div>
-            <div class="setting"><div><b>Xdebug</b><span class="sub">Debugowanie w edytorze na porcie 9003. Zaczyna się po włączeniu go w rozszerzeniu przeglądarki, pozostałe strony działają bez zmian.</span></div><span v-if="store.busy.xdebug" class="spin"></span><toggle v-else label="Xdebug" :model-value="current.xdebug" @update:model-value="act('xdebug', 'setXdebug', { domain: current.domain, value: $event })"/></div>
+            <div v-if="!current.command" class="setting"><div><b>Xdebug</b><span class="sub">Debugowanie w edytorze na porcie 9003. Zaczyna się po włączeniu go w rozszerzeniu przeglądarki, pozostałe strony działają bez zmian.</span></div><span v-if="store.busy.xdebug" class="spin"></span><toggle v-else label="Xdebug" :model-value="current.xdebug" @update:model-value="act('xdebug', 'setXdebug', { domain: current.domain, value: $event })"/></div>
             <div class="setting"><div><b>Strona włączona</b><span class="sub">Wyłączona nie zużywa zasobów i zachowuje ustawienia.</span></div><toggle label="Strona włączona" :model-value="current.enabled" @update:model-value="flag('enabled', $event)"/></div>
             <div class="setting"><div><b>Usuń z Vhostela</b><span class="sub">Zniknie też wpis w pliku hosts. Pliki projektu pozostaną na dysku.</span></div>
               <span v-if="removing" class="row"><button class="btn sm ghost" @click="removing = false">Anuluj</button><button class="btn sm bad" @click="remove">Usuń {{ current.domain }}</button></span>
@@ -1120,7 +1177,7 @@ const VersionsPage = {
 };
 
 const ServicesPage = {
-  components: { ServiceRow, ServiceList }, mixins: [common],
+  components: { PanelNotice, ServiceRow, ServiceList }, mixins: [common],
   data: () => ({ offers: {}, open: '', instance: null }),
   computed: {
     workers() { return this.processes.filter((item) => item.kind === 'worker'); },
@@ -1165,6 +1222,7 @@ const ServicesPage = {
     <div class="head"><div><h1>Usługi</h1><p class="sub">Vhostel uruchamia je z Windows, pilnuje i wznawia po awarii.</p></div>
       <div class="row"><button class="btn" :disabled="!running || store.busy.reload" @click="act('reload', 'reload', {}, 'Konfiguracja przeładowana.')"><icon name="refresh"/>Przeładuj ustawienia</button>
         <button class="btn" :class="{ 'main-btn': !running }" :disabled="store.busy.power" @click="act('power', running ? 'stop' : 'start', {}, running ? 'Zatrzymano wszystkie usługi.' : 'Usługi uruchomione.')"><span v-if="store.busy.power" class="spin"></span><icon v-else :name="running ? 'stop' : 'play'"/>{{ running ? 'Zatrzymaj wszystko' : 'Uruchom' }}</button></div></div>
+    <panel-notice/>
     <div class="card"><service-list/></div>
     <div v-if="workers.length" class="card"><h2>Procesy stron</h2><div class="list" style="margin-top:8px"><service-row v-for="item in workers" :key="item.name" :name="item.name" :title="item.name" :process="item"/></div></div>
 
@@ -1176,6 +1234,7 @@ const ServicesPage = {
         <div v-for="runtime in installed(component.id)" :key="runtime.store" class="row"><span class="mono grow">{{ runtime.version }}</span>
           <button class="btn icon ghost sm bad" title="Usuń" :aria-label="'Usuń ' + component.name + ' ' + runtime.version" @click="remove(runtime, component)"><icon name="trash" style="width:15px;height:15px"/></button></div>
         <button v-if="component.service && installed(component.id).length" class="btn sm" @click="newInstance(component)"><icon name="plus"/>Nowa instancja</button>
+        <button v-if="panelSite(component.id)" class="btn sm main-btn" @click="act('open', 'openSite', { url: addressOf(panelSite(component.id)) })"><icon name="open"/>Otwórz</button>
         <button class="btn sm foot" @click="show(component)"><icon name="down"/>{{ installed(component.id).length ? 'Inne wersje' : 'Wybierz wersję' }}</button>
       </div>
     </div>
@@ -1283,6 +1342,7 @@ const SettingsPage = {
     async setLanguage(code) { if (code !== this.language && await act('language', 'setLanguage', { code })) { sessionStorage.setItem('page', 'settings'); location.reload(); } },
     async setIdle(minutes) { if (await act('idle', 'setIdle', { minutes: String(minutes) }, 'Zapisano ustawienia.')) this.text = this.saved = await host.call('settingsText'); },
     async setDefaultPhp(version) { if (await act('defaultPhp', 'setDefaultPhp', { version }, t`Domyślna wersja PHP: ${version}.`)) this.text = this.saved = await host.call('settingsText'); },
+    async setTld(tld) { if (tld !== store.state.tld && await act('tld', 'setTld', { tld }, t`Nowe strony dostaną końcówkę .${tld}.`)) this.text = this.saved = await host.call('settingsText'); },
     async setUpdateCheck(value) { if (await act('updateCheck', 'setUpdateCheck', { value })) this.text = this.saved = await host.call('settingsText'); },
     setAuto(change) { act('auto', 'autostart', { ...this.auto, ...change }); },
     async save() { if (await act('settings', 'saveSettings', { text: this.text }, 'Zapisano ustawienia.')) this.saved = this.text; },
@@ -1298,6 +1358,8 @@ const SettingsPage = {
     <div class="card"><div class="setting"><div><b>Sprawdzaj aktualizacje</b><span class="sub">Raz dziennie pyta producentów o nowsze wersje. Nic nie instaluje się samo.</span></div><toggle label="Sprawdzaj aktualizacje" :model-value="store.state.updateCheck" @update:model-value="setUpdateCheck"/></div></div>
     <div v-if="lines.length" class="card"><div class="setting"><div><b>Domyślna wersja PHP</b><span class="sub">Dla stron, które nie mają własnej. Dodanie nowszej wersji jej nie zmienia.</span></div>
       <div class="chips"><button v-for="version in lines" :key="version" class="chip" :class="{ on: store.state.defaultPhp ? line(store.state.defaultPhp) === version : version === lines[0] }" :disabled="store.busy.defaultPhp" @click="setDefaultPhp(version)">{{ version }}</button></div></div></div>
+    <div class="card"><div class="setting"><div><b>Końcówka adresów</b><span class="sub">Dla nowych stron oraz phpMyAdmina i Adminera. Istniejące strony zachowują swoje adresy. Końcówki .local używają też drukarki i inne urządzenia w sieci, więc może działać wolniej.</span></div>
+      <div class="chips"><button v-for="tld in store.state.tlds" :key="tld" class="chip" :class="{ on: store.state.tld === tld }" :disabled="store.busy.tld" @click="setTld(tld)">.{{ tld }}</button></div></div></div>
     <div class="card"><div class="setting"><div><b>Usypianie PHP</b><span class="sub">Po takim czasie bez ruchu na stronach PHP zwalnia pamięć, a przy następnym wejściu startuje sam. Zamknięcie okna programu nie ma na to wpływu.</span></div>
       <div class="seg"><button v-for="minutes in idle" :key="minutes" :class="{ on: store.state.phpIdleMinutes === minutes }" @click="setIdle(minutes)">{{ minutes ? minutes + ' min' : 'nigdy' }}</button></div></div></div>
     <div class="card"><div class="setting"><div><b>Język</b><span class="sub">Dotyczy okna, powiadomień i terminala.</span></div>
@@ -1322,7 +1384,7 @@ const LINKS = {
 
 const QUESTIONS = [
   ['Czy potrzebuję innego pakietu z serwerem?', 'Nie. Vhostel sam pobiera nginx, PHP i bazy od ich producentów. Może też działać obok innego pakietu, bo używa własnego adresu 127.77.0.1.'],
-  ['Gdzie są wersje PHP, bazy i ustawienia?', 'W podkatalogu environment katalogu, w którym zainstalowano program. Odinstalowanie go nie usuwa.'],
+  ['Gdzie są wersje PHP, bazy i ustawienia?', 'W podkatalogu environment katalogu, w którym zainstalowano program. Przy odinstalowaniu Vhostel pyta, co z nimi zrobić.'],
   ['Dlaczego PHP jest „uśpiony”?', 'Tak oszczędza pamięć. Zasypia po 10 minutach bez ruchu na stronach i startuje sam przy następnym wejściu. W Ustawieniach można zmienić ten czas albo wyłączyć usypianie. Zamknięcie okna programu nie ma na to wpływu.'],
   ['Jak połączyć aplikację z bazą?', 'Przy działającej usłudze kliknij ikonę kopiowania. Skopiują się adres, port i dane logowania w formacie pliku .env.'],
   ['Gdzie trafia poczta wysłana ze strony?', 'Gdy działa Mailpit, wiadomości z funkcji mail() zatrzymują się w nim i nie wychodzą do internetu. Aplikacja z własnym SMTP wymaga wpisania adresu Mailpita.'],
@@ -1363,7 +1425,7 @@ const AboutPage = {
     <div class="about">
       <div class="card prose sel" role="tabpanel">
         <template v-if="tab === 'opis'">
-          <h2>Lokalne strony PHP bez konfigurowania serwera</h2>
+          <h2>Lokalny serwer WWW gotowy bez konfigurowania</h2>
           <p>Wskazujesz katalog projektu, a Vhostel daje mu adres, HTTPS i wybraną wersję PHP. WordPress, Joomla, Laravel i dowolna inna aplikacja PHP działają obok siebie, każda z własnymi ustawieniami.</p>
           <h3>Co zawiera</h3>
           <ul><li>PHP od 5.6 do 8.6, wiele wersji jednocześnie</li><li>MariaDB, MySQL, PostgreSQL, MongoDB i Redis</li><li>ponad 40 gotowych aplikacji, np. WordPress, Drupal, PrestaShop i Laravel</li><li>phpMyAdmin i Adminer</li><li>Mailpit, czyli lokalną skrzynkę na pocztę wysyłaną ze stron</li><li>nadzór nad procesami w tle i autostart z Windows</li></ul>
@@ -1398,17 +1460,18 @@ const AboutPage = {
 /** Guides through adding a site: project, server with PHP, data and a summary. */
 const AddDialog = {
   components: { SourceSwitch, DocrootField, ServerField }, mixins: [common],
-  data: () => ({ step: 0, path: '', domain: '', profile: '', version: '', docroot: '.', server: 'nginx', recommended: 'nginx', database: '', databaseServer: '', redisServer: '', hosts: true, adding: false }),
+  data: () => ({ step: 0, path: '', domain: '', profile: '', version: '', docroot: '.', server: 'nginx', recommended: 'nginx', database: '', databaseServer: '', redisServer: '', command: '', hosts: true, adding: false }),
   computed: {
-    steps() { return [t('Projekt'), t('Serwer i PHP'), t('Baza i Redis'), t('Podsumowanie')]; },
+    steps() { return [t('Projekt'), this.isApp ? t('Serwer projektu') : t('Serwer i PHP'), t('Baza i Redis'), t('Podsumowanie')]; },
+    isApp() { return ['node', 'python'].includes(this.profile); },
     running() { return this.processes.filter((item) => item.kind === 'service' && item.state === 'running'); },
     databases() { return this.running.filter((item) => ['mysql', 'postgres'].includes(item.endpoint?.scheme)); },
     redis() { return this.running.filter((item) => item.endpoint?.scheme === 'redis'); },
-    ready() { return this.path && this.domain && (!this.databaseServer || this.database); },
+    ready() { return this.path && this.domain && (!this.isApp || this.command || !this.step) && (!this.databaseServer || this.database); },
     summary() {
       return [
-        [t('Adres'), this.domain], [t('Katalog strony'), this.path], [t('Root folder'), this.docroot === '.' ? t('cały katalog strony') : this.docroot], [t('Rodzaj aplikacji'), this.profile],
-        [t('Serwer WWW'), { nginx: 'nginx', apache: 'Apache', 'nginx+apache': 'nginx + Apache' }[this.server]], [t('Wersja PHP'), this.version || t('domyślna')],
+        [t('Adres'), this.domain], [t('Katalog strony'), this.path], ...(this.isApp ? [] : [[t('Root folder'), this.docroot === '.' ? t('cały katalog strony') : this.docroot]]), [t('Rodzaj aplikacji'), this.profile],
+        ...(this.isApp ? [[t('Polecenie startowe'), this.command]] : [[t('Serwer WWW'), { nginx: 'nginx', apache: 'Apache', 'nginx+apache': 'nginx + Apache' }[this.server]], [t('Wersja PHP'), this.version || t('domyślna')]]),
         [t('Baza danych'), this.databaseServer ? `${this.databaseServer}: ${this.database}` : t('bez bazy')], ['Redis', this.redisServer || t('bez Redis')],
       ];
     },
@@ -1421,7 +1484,7 @@ const AddDialog = {
         const path = await host.call('pickFolder');
         if (!path) return;
         const site = await host.call('prepareSite', { path });
-        Object.assign(this, { path, domain: site.domain, profile: site.profile, docroot: site.docroot || this.usual(site.profile), server: 'nginx', recommended: site.server, database: site.database });
+        Object.assign(this, { path, domain: site.domain, profile: site.profile, docroot: site.docroot || this.usual(site.profile), server: 'nginx', recommended: site.server, database: site.database, command: site.command });
         if (site.server === 'apache' && store.state.common.runtimes.some((runtime) => runtime.component === 'apache')) this.server = 'apache';
       } catch (error) { toast(error.message, true); }
     },
@@ -1433,7 +1496,7 @@ const AddDialog = {
       const domain = this.domain.toLowerCase();
       const known = this.sites.some((site) => site.domain === domain);
       // The site may have been saved even though the servers rejected something else afterwards.
-      if (!await act('add', 'addSite', { path: this.path, domain, profile: this.profile, php: this.version, docroot: this.docroot, server: this.server }, t`Dodano ${domain}.`) && (known || !this.sites.some((site) => site.domain === domain))) return;
+      if (!await act('add', 'addSite', { path: this.path, domain, profile: this.profile, php: this.version, docroot: this.isApp ? '.' : this.docroot, server: this.isApp ? 'nginx' : this.server, command: this.isApp ? this.command : '' }, t`Dodano ${domain}.`) && (known || !this.sites.some((site) => site.domain === domain))) return;
       if (this.databaseServer && await act('database', 'createDatabase', { service: this.databaseServer, name: this.database })) await act('database', 'linkDatabase', { domain, service: this.databaseServer, name: this.database }, t`Utworzono bazę ${this.database}.`);
       if (this.redisServer) {
         const taken = this.sites.filter((site) => site.redisServer === this.redisServer).map((site) => site.redisDatabase);
@@ -1453,9 +1516,14 @@ const AddDialog = {
 
     <div v-if="step === 0" class="grid">
       <div class="field"><span>Katalog strony</span><div class="row"><input class="input mono" :value="path" readonly placeholder="Nie wybrano katalogu" aria-label="Katalog strony"><button class="btn" :class="{ 'main-btn': !path }" @click="pick"><icon name="folder"/>Wybierz</button></div><small class="sub">Tu leżą wszystkie pliki projektu.</small></div>
-      <template v-if="path"><docroot-field :path="path" v-model="docroot"/>
+      <template v-if="path"><docroot-field v-if="!isApp" :path="path" v-model="docroot"/>
         <label class="field"><span>Domena</span><input class="input" v-model.trim="domain" spellcheck="false"></label>
         <div class="field"><span>Rodzaj aplikacji</span><div class="chips"><button v-for="id in store.state.common.profiles" class="chip" :class="{ on: profile === id }" @click="profile = id">{{ id }}</button></div></div></template></div>
+
+    <div v-else-if="step === 1 && isApp" class="grid">
+      <label class="field"><span>Polecenie startowe</span><input class="input mono" v-model.trim="command" spellcheck="false" :placeholder="profile === 'node' ? 'npm run dev' : 'python manage.py runserver 127.0.0.1:%PORT%'"><small class="sub">Uruchamia serwer projektu. Port wybiera Vhostel i podaje go w zmiennej PORT, w poleceniu można użyć %PORT%.</small></label>
+      <small v-if="profile === 'node'" class="sub">Wersję Node.js wybiera plik .nvmrc albo ustawienia strony. Brakujące pakiety npm zainstalujesz po dodaniu strony.</small>
+      <small v-else class="sub">Python musi być zainstalowany w Windows albo w katalogu .venv projektu. Vhostel go nie pobiera.</small></div>
 
     <div v-else-if="step === 1" class="grid">
       <server-field v-model="server" :recommended="recommended"/>
@@ -1619,6 +1687,10 @@ const Root = {
         timer = setTimeout(tick, document.hidden ? 15000 : document.hasFocus() ? 2500 : 6000);
       };
       await tick();
+      // The state is read at once when the page changes or the window comes back, instead of at the next interval.
+      const renew = () => { refresh().catch(() => {}); };
+      watch(() => store.page, renew);
+      window.addEventListener('focus', renew);
       const check = () => { if (store.state?.updateCheck) checkUpdates(false); };
       check();
       checks = setInterval(check, 6 * 3600 * 1000);
@@ -1631,7 +1703,7 @@ const Root = {
   <div class="shell">
     <aside class="side">
       <div class="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#27cecf"/><stop offset="1" stop-color="#2ac78d"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#g)"/><path d="M13 14l11 21 11-21" fill="none" stroke="#042019" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="15.5" r="3.4" fill="#042019"/></svg>
-        <div><b>Vhostel</b><small>lokalne strony PHP</small></div></div>
+        <div><b>Vhostel</b><small>lokalny serwer WWW</small></div></div>
       <nav class="nav"><span class="pill" :style="{ transform: 'translateY(' + position * 42 + 'px)' }"></span>
         <button v-for="[id, name, icon] in PAGES" :key="id" :class="{ on: store.page === id }" @click="store.page = id"><icon :name="icon"/>{{ t(name) }}<span v-if="id === 'sites' && store.ready" class="count">{{ store.state.sites.length }}</span><span v-if="id === 'versions' && updates" class="count" title="Dostępne aktualizacje">{{ updates }}</span></button></nav>
       <div class="side-foot">

@@ -10,6 +10,11 @@ if (args is ["interrupt", var target] && int.TryParse(target, out var processId)
     return Native.Interrupt(processId) ? 0 : 1;
 }
 
+if (File.Exists(Uninstaller.Marker))
+{
+    return 0;
+}
+
 try
 {
     return await new Commands().RunAsync(args);

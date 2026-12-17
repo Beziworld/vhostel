@@ -2,6 +2,29 @@
 
 Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-17
+
+### Added
+
+- Sites with their own server: Node.js projects (Vite, Next.js, Express and others) and any other program, such as Django, Flask or FastAPI. Vhostel suggests and supervises the start command, chooses the port and adds the domain with HTTPS, also for WebSocket connections. Python itself has to be installed in Windows or in the .venv directory of the project.
+
+### Changed
+
+- PHP, phpMyAdmin and Adminer download nginx and PHP when they are missing, and the services start at once.
+- The ending of domains (.test, .local, .lan, .internal) is chosen in the settings.
+- The login and password of a database server are visible next to its address.
+- The uninstaller asks whether to keep everything, remove downloaded components or remove everything including databases. Files of sites always stay.
+
+### Fixed
+
+- A directory without index.php or index.html shows an explanation instead of a bare 403.
+- phpMyAdmin without a database server explains what is missing instead of asking for a password, and Vhostel offers to install MariaDB.
+- The notice about untrusted local HTTPS appears also when only phpMyAdmin or Adminer is installed.
+- Notifications show the name Vhostel instead of a technical identifier.
+- The dashboard shows a newly installed version at once.
+- Uninstalling closes the program completely, including the icon in the notification area. Updating does the same.
+- Uninstalling removes the local certificate from the trusted ones.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added
@@ -93,6 +116,7 @@ First public release.
 - Installer that downloads missing Microsoft packages.
 - Autostart with Windows, a status icon near the clock and the `vhostel` command in the terminal.
 
+[0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.2.0

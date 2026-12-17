@@ -11,6 +11,9 @@ namespace Vhostel.Core;
  */
 public static partial class Validation
 {
+    /** <summary>Endings that never belong to real addresses; .localhost is missing, because browsers always direct it to 127.0.0.1.</summary> */
+    public static readonly string[] LocalTlds = ["test", "local", "lan", "internal"];
+
     public static string Domain(string domain)
     {
         if (domain.Length > 253 || !DomainPattern().IsMatch(domain))
@@ -102,6 +105,21 @@ public static partial class Validation
         if (site.Workers is < 0 or > 64)
         {
             throw new VhostelException($"{origin}: workers musi mieścić się w zakresie 1-64.");
+        }
+
+        if (site.Port is < 0 or > 65535 || site.Command.AsSpan().ContainsAny('\r', '\n'))
+        {
+            throw new VhostelException($"{origin}: command musi mieścić się w jednym wierszu, a port w zakresie 0-65535.");
+        }
+
+        if (AppServer.Profiles.Contains(site.Profile) && !site.UsesCommand)
+        {
+            throw new VhostelException($"{origin}: profil {site.Profile} wymaga pola command, np. npm run dev.");
+        }
+
+        if (site.UsesCommand && site.Processes.ContainsKey(AppServer.ProcessName))
+        {
+            throw new VhostelException($"{origin}: nazwa procesu {AppServer.ProcessName} jest zajęta przez polecenie z pola command.");
         }
 
         foreach (var (name, process) in site.Processes)

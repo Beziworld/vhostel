@@ -15,6 +15,9 @@ public sealed record ProcessSpec(string Name, string File, string Arguments, str
     /** <summary>Address that has to accept connections before the process counts as running.</summary> */
     public (string Address, int Port)? Ready { get; init; }
 
+    /** <summary>Accepts a program that listens on all addresses instead of the one in Ready.</summary> */
+    public bool ReadyOnAnyAddress { get; init; }
+
     /** <summary>When set, the process starts on the first connection to Ready and ends after this time without activity.</summary> */
     public TimeSpan? IdleAfter { get; init; }
 
@@ -298,7 +301,7 @@ public sealed class ManagedProcess : IAsyncDisposable
         var watch = Stopwatch.StartNew();
         while (_processId == processId && !_stop.IsCancellationRequested)
         {
-            if (Ports.IsListening(ready.Address, ready.Port))
+            if (_spec.ReadyOnAnyAddress ? Ports.IsReachable(ready.Address, ready.Port) : Ports.IsListening(ready.Address, ready.Port))
             {
                 _state = ProcessState.Running;
                 return;

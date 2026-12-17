@@ -5,6 +5,7 @@
     DirectoryIndex index.php index.html index.htm
     CustomLog "{{logs}}/{{domain}}-access.log" combined
     ErrorLog "{{logs}}/{{domain}}-error.log"
+    ErrorDocument 403 "{{forbidden}}"
 {{ssl}}
     <Directory "{{directory}}">
         Options FollowSymLinks

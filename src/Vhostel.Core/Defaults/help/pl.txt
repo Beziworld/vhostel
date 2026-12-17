@@ -1,4 +1,4 @@
-Vhostel: lokalne strony PHP, każda z własną wersją i konfiguracją
+Vhostel: lokalny serwer WWW z bazami danych, każda strona z własną wersją PHP i konfiguracją
 
 Wersje
   vhostel available php            wersje dostępne w oficjalnych źródłach
@@ -9,6 +9,8 @@ Wersje
 
 Strony
   vhostel site add <katalog> [--domain sklep.test] [--php 8.5] [--profile wordpress] [--docroot public] [--server apache|nginx+apache]
+  vhostel site add <katalog> --command "npm run dev"   strona z własnym serwerem (Node.js, Python); port podaje zmienna PORT
+  vhostel site command <domena> "npm start"   zmiana polecenia startowego
   vhostel site php <domena> 7.4    zmiana wersji PHP
   vhostel site path <domena> D:\sklep   zmiana katalogu strony
   vhostel site docroot <domena> public   root folder widoczny w przeglądarce ("." to katalog strony)

@@ -53,6 +53,9 @@ public sealed record SitePlan(SiteConfig Site, Profile Profile, Pool Pool, strin
 {
     /** <summary>Loopback address reserved for this site, which works without an entry in the hosts file.</summary> */
     public string DirectAddress { get; init; } = "";
+
+    /** <summary>Port on which the server of the project accepts requests; meaningful only for sites with a command.</summary> */
+    public int AppPort { get; init; }
 }
 
 /** <summary>The complete desired state computed from configuration files.</summary> */
@@ -67,7 +70,7 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
 
     public Runtime Nginx => Server ?? throw new VhostelException("Brak nginx. Pobierz go w zakładce Wersje albo poleceniem: vhostel install nginx");
 
-    public IEnumerable<Pool> Pools => Sites.Select(site => site.Pool).DistinctBy(pool => pool.Key);
+    public IEnumerable<Pool> Pools => Sites.Where(site => !site.Site.UsesCommand).Select(site => site.Pool).DistinctBy(pool => pool.Key);
 
     /** <summary>Builds the desired state; a faulty site is reported and skipped so that the others keep working.</summary> */
     public static Plan Build(Home home)

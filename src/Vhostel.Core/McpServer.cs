@@ -211,13 +211,14 @@ public sealed class McpServer(Home home, string commandLineTool)
             [
                 new("path", "Absolute path of the project directory"), new("domain", "Domain, for example shop.test", false), new("php", "PHP line or version, for example 8.4", false),
                 new("docroot", "Public directory relative to path, for example public", false), new("server", "nginx; apache when the project relies on .htaccess files; nginx+apache when nginx should serve static files in front of Apache", false),
+                new("command", "Start command of a project with its own server, for example npm run dev for Node.js or a Python command; it must listen on the port from %PORT%", false),
             ],
             async a =>
             {
-                var plan = _operations.AddSite(Text(a, "path"), Nullable(a, "domain"), Nullable(a, "php"), null, Nullable(a, "docroot"), Text(a, "server"));
-                return new { plan.Site.Domain, plan.Site.Profile, plan.Site.Docroot, plan.Site.Server, php = plan.Pool.Php.Version, reload = await ReloadAsync() };
+                var plan = _operations.AddSite(Text(a, "path"), Nullable(a, "domain"), Nullable(a, "php"), null, Nullable(a, "docroot"), Text(a, "server"), Text(a, "command"));
+                return new { plan.Site.Domain, plan.Site.Profile, plan.Site.Docroot, plan.Site.Server, plan.Site.Command, php = plan.Pool.Php.Version, reload = await ReloadAsync() };
             }),
-        new("save_site_config", Manage, "Replaces the YAML settings of a site after validation: server, php, docroot, extensions, env, ini, nginx, apache, processes, https, enabled, isolate, autostart. Read the current content first.",
+        new("save_site_config", Manage, "Replaces the YAML settings of a site after validation: server, command, port, php, docroot, extensions, env, ini, nginx, apache, processes, https, enabled, isolate, autostart. Read the current content first.",
             [Domain, new("yaml", "Complete new content")], async a =>
             {
                 _operations.SaveSite(Text(a, "domain"), Text(a, "yaml"));

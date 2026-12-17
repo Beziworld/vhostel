@@ -106,6 +106,22 @@ public static partial class NginxConfig
             user = $"set_real_ip_from 127.0.0.0/8;\nreal_ip_header X-Forwarded-For;\n{user}";
         }
 
+        if (site.Site.UsesCommand)
+        {
+            return Render(home.LoadTemplate("site-app.conf.tpl"), new()
+            {
+                ["redirect"] = redirect,
+                ["listen"] = listen,
+                ["names"] = names,
+                ["domain"] = site.Site.Domain,
+                ["logs"] = Validation.ConfigPath(home.Logs),
+                ["user"] = Indent(user),
+                ["address"] = AppServer.Address,
+                ["port"] = site.AppPort.ToString(),
+                ["message"] = Page(site.Site.Domain, Tr("Serwer tej strony jeszcze nie odpowiada. Odśwież za chwilę, a jeśli to nie pomoże, sprawdź jego dziennik w Vhostelu.")),
+            });
+        }
+
         if (site.Site.UsesApache)
         {
             return Render(home.LoadTemplate("site-apache.conf.tpl"), new()
@@ -132,6 +148,7 @@ public static partial class NginxConfig
             ["root"] = Validation.ConfigPath(site.DocumentRoot),
             ["logs"] = Validation.ConfigPath(home.Logs),
             ["nginx_dir"] = Validation.ConfigPath(plan.Nginx.Directory),
+            ["forbidden"] = Forbidden(site.Site.Domain),
             ["profile"] = Indent(site.Profile.Nginx),
             ["user"] = Indent(user),
             ["fallback"] = site.Profile.Fallback != "" ? site.Profile.Fallback : site.Profile.FrontController ? "/index.php?$args" : "=404",
@@ -156,6 +173,14 @@ public static partial class NginxConfig
             proxy_pass $apache;
         }
         """.ReplaceLineEndings("\n");
+
+    /** <summary>Explains the most common reason for refusing a directory; the path stays hidden, because the site may be shared.</summary> */
+    public static string Forbidden(string domain) =>
+        Page(domain, Tr("403: w tym katalogu nie ma pliku index.php ani index.html (sprawdź literówki w nazwie) albo dostęp blokują reguły strony. Katalog wybierzesz w Vhostelu, w ustawieniach strony, jako root folder."));
+
+    /** <summary>Small page for a quoted value in the configuration, hence the apostrophes.</summary> */
+    private static string Page(string title, string message) =>
+        $"<!doctype html><meta charset=utf-8><title>{title}</title><p style='font:18px system-ui;max-width:36em;margin:15vh auto'>{message}</p>";
 
     /** <summary>Replaces placeholders in a single pass, so inserted values are never expanded again.</summary> */
     public static string Render(string template, Dictionary<string, string> values) =>

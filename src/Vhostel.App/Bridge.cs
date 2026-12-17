@@ -161,6 +161,12 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "setXdebug":
                 await _operations.SetXdebugAsync(Text("domain"), args.GetProperty("value").GetBoolean(), _ => { });
                 return await ReloadAsync();
+            case "setCommand":
+                _operations.SetCommand(Text("domain"), Text("command"), args.GetProperty("port").GetInt32());
+                return await ReloadAsync();
+            case "npmInstall":
+                await Task.Run(() => AppServer.InstallPackagesAsync(home, Site(Text("domain")), text => Log("npm", text)));
+                return await Supervisor.ControlAsync(home, CommandLineTool, "restart", $"{Text("domain")}/{AppServer.ProcessName}");
             case "setNode":
                 _operations.SetNode(Text("domain"), Text("version"));
                 return await ReloadAsync();
@@ -214,7 +220,7 @@ internal sealed class Bridge(Home home, MainWindow window)
                 return PickFolder(Tr("Wskaż katalog strony"));
             case "prepareSite":
                 var prepared = _operations.PrepareSite(Text("path"));
-                return new { prepared.Site.Domain, profile = prepared.Profile.Id, prepared.Site.Docroot, server = Plan.RecommendServer(prepared.DocumentRoot, prepared.Profile.Id), database = Databases.Suggest(prepared.Site.Domain) };
+                return new { prepared.Site.Domain, profile = prepared.Profile.Id, prepared.Site.Docroot, server = Plan.RecommendServer(prepared.DocumentRoot, prepared.Profile.Id), database = Databases.Suggest(prepared.Site.Domain), prepared.Site.Command };
             case "publicDirectories":
                 return Plan.PublicDirectories(Text("path"));
             case "pickDocroot":
@@ -234,7 +240,7 @@ internal sealed class Bridge(Home home, MainWindow window)
                 _operations.SetDocroot(Text("domain"), Text("docroot"));
                 return await ReloadAsync();
             case "addSite":
-                _operations.AddSite(Text("path"), Text("domain"), Optional("php"), Optional("profile"), Text("docroot"), Text("server"));
+                _operations.AddSite(Text("path"), Text("domain"), Optional("php"), Optional("profile"), Text("docroot"), Text("server"), Text("command"));
                 return await ReloadAsync();
             case "setPhp":
                 _operations.SetPhp(Text("domain"), Text("version"));
@@ -293,6 +299,9 @@ internal sealed class Bridge(Home home, MainWindow window)
             case "setDefaultPhp":
                 _operations.SetDefaultPhp(Text("version"));
                 return await ReloadAsync();
+            case "setTld":
+                await Task.Run(() => _operations.SetTld(Text("tld"), CommandLineTool));
+                return await ReloadAsync();
             case "setUpdateCheck":
                 _operations.SetUpdateCheck(args.GetProperty("value").GetBoolean());
                 return null;
@@ -336,17 +345,17 @@ internal sealed class Bridge(Home home, MainWindow window)
         try
         {
             var settings = home.LoadSettings();
-            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, nodeChoice = NodeChoice(settings, site), composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
+            var sites = home.LoadSites().Select(site => new { site.Domain, site.Path, site.Php, site.Profile, site.Https, site.Enabled, site.Isolate, site.Autostart, site.Aliases, server = site.Server == "" ? "nginx" : site.Server, site.DatabaseServer, site.Database, site.RedisServer, site.RedisDatabase, site.Xdebug, site.Node, site.Command, site.Port, packages = site.UsesCommand && AppServer.NeedsPackages(site.Path), npm = File.Exists(Path.Combine(site.Path, "package.json")), nodeChoice = NodeChoice(settings, site), composer = File.Exists(Path.Combine(site.Path, "composer.json")), vendor = Directory.Exists(Path.Combine(site.Path, "vendor")), docroot = site.Docroot != "" ? site.Docroot : home.LoadProfiles().GetValueOrDefault(site.Profile)?.Docroot is { Length: > 0 } root ? root : "." });
             return new
             {
                 common, sites, services = ServiceList(), webAutostart = settings.WebAutostart, missingHosts = _operations.MissingHosts(), staleHosts = _operations.StaleHosts(), trusted = new Certificates(home).IsTrusted(),
-                dns = LocalDns.IsRegistered(settings.Address, settings.Tld), settings.Tld, settings.UpdateCheck, defaultPhp = settings.Php, defaultNode = settings.Node, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
+                dns = LocalDns.IsRegistered(settings.Address, settings.Tld), settings.Tld, tlds = Validation.LocalTlds, settings.UpdateCheck, defaultPhp = settings.Php, defaultNode = settings.Node, settings.Mcp, ngrokToken = Tunnel.HasToken(home), tool = CommandLineTool, settings.PhpIdleMinutes, settings.Address, error = (string?)null,
             };
         }
         catch (VhostelException exception)
         {
             // A broken file must not hide the rest of the interface, which is needed to repair it.
-            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, dns = false, tld = "test", updateCheck = false, defaultPhp = "", defaultNode = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
+            return new { common, sites = Array.Empty<object>(), services = Array.Empty<object>(), webAutostart = true, missingHosts = Array.Empty<string>(), staleHosts = Array.Empty<string>(), trusted = true, dns = false, tld = "test", tlds = Validation.LocalTlds, updateCheck = false, defaultPhp = "", defaultNode = "", mcp = "off", ngrokToken = false, tool = CommandLineTool, phpIdleMinutes = 0, address = "", error = exception.Message };
         }
     }
 
@@ -359,7 +368,14 @@ internal sealed class Bridge(Home home, MainWindow window)
 
     private async Task<object> InstallAsync(string component, string version)
     {
+        var first = new RuntimeStore(home).List("nginx").Count == 0;
         var runtime = await _operations.InstallAsync(Recipe(component), version, _ => { }, percent => Report(component + version, percent));
+        if (first && new RuntimeStore(home) is var store && store.List("nginx").Count > 0 && store.List("php").Count > 0)
+        {
+            // The environment has just become complete; a running supervisor ignores the request to start.
+            await Supervisor.StartAsync(home, CommandLineTool);
+        }
+
         await ReloadAsync();
         return new { runtime.Version };
     }
