@@ -136,7 +136,7 @@ public static class Uninstaller
         }
 
         // An unreadable site file stops the removal, because the location of its project is unknown.
-        var kept = home.LoadSites().Select(site => Path.TrimEndingDirectorySeparator(Path.GetFullPath(site.Path))).Append(Path.Combine(home.Root, "www")).ToList();
+        var kept = home.LoadSites().Where(site => !site.UsesProxy).Select(site => Path.TrimEndingDirectorySeparator(Path.GetFullPath(site.Path))).Append(Path.Combine(home.Root, "www")).ToList();
         List<string> targets = [home.Runtimes, Path.Combine(home.Root, "tools"), home.Generated, home.Run, home.Logs];
         if (removal == Removal.Everything)
         {

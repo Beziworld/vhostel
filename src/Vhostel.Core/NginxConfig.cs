@@ -114,6 +114,23 @@ public static partial class NginxConfig
             user = $"set_real_ip_from 127.0.0.0/8;\nreal_ip_header X-Forwarded-For;\n{user}";
         }
 
+        if (site.Site.UsesProxy)
+        {
+            var target = ProxyTarget.Parse(site.Site.Proxy);
+            return Render(home.LoadTemplate("site-proxy.conf.tpl"), new()
+            {
+                ["redirect"] = redirect,
+                ["listen"] = listen,
+                ["names"] = names,
+                ["domain"] = site.Site.Domain,
+                ["logs"] = Validation.ConfigPath(home.Logs),
+                ["user"] = Indent(user),
+                ["target"] = target.ToString(),
+                ["host"] = target.KeepsDomain ? "$http_host" : target.Authority,
+                ["message"] = Page(site.Site.Domain, Tr("Vhostel działa, ale program pod adresem docelowym tej strony nie odpowiada. Uruchom go, na przykład jego kontener, i odśwież stronę.")),
+            });
+        }
+
         if (site.Site.UsesCommand)
         {
             return Render(home.LoadTemplate("site-app.conf.tpl"), new()

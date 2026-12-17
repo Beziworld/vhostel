@@ -69,7 +69,7 @@ public sealed class Updates(Home home, string commandLineTool)
         var standard = home.LoadSettings().Php;
         return component switch
         {
-            "php" => [.. home.LoadSites().Select(site => (site.Domain, site.Php == "" ? standard : site.Php))],
+            "php" => [.. home.LoadSites().Where(site => !site.UsesProxy).Select(site => (site.Domain, site.Php == "" ? standard : site.Php))],
             "node" or "python" => new Operations(home).ToolUsers(component),
             _ => [.. home.LoadServices().Where(service => service.Component == component).Select(service => (service.Name, DataFiles.Specification(home, home.LoadRecipes()[component], service)))],
         };

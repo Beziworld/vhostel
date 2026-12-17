@@ -2,6 +2,17 @@
 
 Die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.7.0] - 2026-12-17
+
+### Hinzugefügt
+
+- Eine Website kann den Verkehr an eine beliebige Adresse und einen beliebigen Port weiterleiten. So erhalten ein Docker-Container, ein Kubernetes-Dienst oder ein anderes lokales Programm eine Domain mit HTTPS. Ports laufender Container stehen in einer Liste zur Auswahl; auch `vhostel site proxy` und `vhostel docker`.
+- Protokolle können geleert werden: das angezeigte oder alle, auch mit `vhostel logs clear`.
+
+### Geändert
+
+- Protokolle von nginx, Apache und PHP über 10 MB werden beim Programmstart beiseitegelegt.
+
 ## [0.6.1] - 2026-12-17
 
 ### Behoben
@@ -143,6 +154,7 @@ Erste öffentliche Version.
 - Installationsprogramm, das fehlende Microsoft-Pakete herunterlädt.
 - Autostart mit Windows, Statussymbol neben der Uhr und der Befehl `vhostel` im Terminal.
 
+[0.7.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0

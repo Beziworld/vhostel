@@ -18,6 +18,9 @@ public sealed record Pool(string Key, Runtime Php, string Ini, IReadOnlyDictiona
     /** <summary>Python downloaded by Vhostel, or null when the one from Windows is used.</summary> */
     public Runtime? Python { get; init; }
 
+    /** <summary>Stands for PHP in sites that only forward traffic.</summary> */
+    public static readonly Pool None = new("", new Runtime("php", "0", "", "", ""), "", new Dictionary<string, string>(), 0);
+
     public int PortCount => ManagesWorkers ? 1 : Workers;
 
     public string IniDirectory(Home home) => Path.Combine(home.Generated, "php", Key);
@@ -73,7 +76,7 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
 
     public Runtime Nginx => Server ?? throw new VhostelException("Brak nginx. Pobierz go w zakładce Wersje albo poleceniem: vhostel install nginx");
 
-    public IEnumerable<Pool> Pools => Sites.Where(site => !site.Site.UsesCommand).Select(site => site.Pool).DistinctBy(pool => pool.Key);
+    public IEnumerable<Pool> Pools => Sites.Where(site => site.Site.UsesPhp).Select(site => site.Pool).DistinctBy(pool => pool.Key);
 
     /** <summary>Builds the desired state; a faulty site is reported and skipped so that the others keep working.</summary> */
     public static Plan Build(Home home)
@@ -151,6 +154,12 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
 
     public static SitePlan BuildSite(Home home, Settings settings, RuntimeStore store, Dictionary<string, Profile> profiles, SiteConfig site)
     {
+        if (site.UsesProxy)
+        {
+            ProxyTarget.Parse(site.Proxy).Verify(settings, site);
+            return new SitePlan(site, new Profile { Id = ProxyTarget.Profile }, Pool.None, "");
+        }
+
         if (!Directory.Exists(site.Path))
         {
             throw new VhostelException($"Katalog nie istnieje: {site.Path}");

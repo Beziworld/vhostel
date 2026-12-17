@@ -325,7 +325,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     {
         var state = _state;
         var sites = state is { Plan: { } plan, Front: { } front }
-            ? plan.Sites.Select(site => new SiteSnapshot(site.Site.Domain, Url(site.Site, front), DirectUrl(site, front, plan.Settings.Address), site.Site.UsesCommand ? "" : site.Pool.Php.Version, site.Profile.Id)).ToList()
+            ? plan.Sites.Select(site => new SiteSnapshot(site.Site.Domain, Url(site.Site, front), DirectUrl(site, front, plan.Settings.Address), site.Site.UsesPhp ? site.Pool.Php.Version : "", site.Profile.Id)).ToList()
             : [];
         var processes = state.Active.Select(item => new ProcessSnapshot(
             item.Process.Name, item.Kind, item.Process.State.ToString().ToLowerInvariant(), item.Process.ProcessId, item.Process.Restarts, item.Process.Error, item.Endpoint));

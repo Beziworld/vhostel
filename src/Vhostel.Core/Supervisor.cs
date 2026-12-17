@@ -17,6 +17,7 @@ public static class Supervisor
 
         UseSettings(home);
         Native.BindChildrenToCurrentProcess();
+        LogFiles.Rotate(home);
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {

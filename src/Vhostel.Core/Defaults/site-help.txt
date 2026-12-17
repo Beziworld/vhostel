@@ -6,6 +6,7 @@
 # server: apache                 # nginx, apache (obsługuje .htaccess) albo nginx+apache (pliki statyczne wydaje nginx)
 # command: npm run dev           # strona z własnym serwerem (Node.js, Python); nginx przekazuje do niego ruch
 # port: 3000                     # stały port tego serwera; bez tego pola Vhostel wybiera wolny i podaje go w zmiennej PORT
+# proxy: http://127.0.0.1:3000   # strona bez katalogu: cały ruch trafia do programu pod tym adresem, np. do kontenera
 # https: false
 # autostart: false               # usługi i procesy tej strony nie startują z Vhostelem
 # allow: ["D:\\wspolne"]        # dodatkowe katalogi dostępne dla PHP tej strony

@@ -28,7 +28,7 @@ public static partial class SiteImport
         var settings = home.LoadSettings();
         var sites = home.LoadSites();
         var domains = sites.SelectMany(site => site.Names).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var paths = sites.Select(site => Normalise(site.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var paths = sites.Where(site => !site.UsesProxy).Select(site => Normalise(site.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var result = new List<FoundSite>();
         foreach (var installation in installations)
         {

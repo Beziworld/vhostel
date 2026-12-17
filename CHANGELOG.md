@@ -2,6 +2,17 @@
 
 Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-17
+
+### Added
+
+- A site can forward traffic to any address and port, so a Docker container, a Kubernetes service or another local program gets a domain with HTTPS. Ports of running containers are picked from a list; also `vhostel site proxy` and `vhostel docker`.
+- Logs can be cleared: the one being viewed or all of them, also with `vhostel logs clear`.
+
+### Changed
+
+- Logs of nginx, Apache and PHP larger than 10 MB are set aside when the program starts.
+
 ## [0.6.1] - 2026-12-17
 
 ### Fixed
@@ -143,6 +154,7 @@ First public release.
 - Installer that downloads missing Microsoft packages.
 - Autostart with Windows, a status icon near the clock and the `vhostel` command in the terminal.
 
+[0.7.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0

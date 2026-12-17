@@ -81,6 +81,11 @@ internal sealed class Commands
                 _operations.SetPorts(Number(http), Number(https), settings.PhpMyAdminPort, settings.AdminerPort);
                 Print($"Strony używają teraz portów {http} i {https}.");
                 return await ReloadIfRunningAsync();
+            case ["docker"]:
+                return ShowContainers();
+            case ["logs", "clear", .. { Length: <= 1 } rest]:
+                Print($"Wyczyszczono dzienniki, zwolniono {LogFiles.Clear(_home, rest.FirstOrDefault() ?? "") / 1024} KB.");
+                return 0;
             case ["dns", "on" or "off"]:
                 _operations.SetDns(args[1] == "on", Environment.ProcessPath!);
                 Print(args[1] == "on" ? "Lokalny DNS jest włączony. Nowe domeny nie wymagają już zgody administratora." : "Lokalny DNS jest wyłączony.");
@@ -526,6 +531,12 @@ internal sealed class Commands
             case ["list"]:
                 foreach (var site in _home.LoadSites())
                 {
+                    if (site.UsesProxy)
+                    {
+                        Print($"{site.Domain,-30} {"proxy",-13} {(site.Enabled ? "" : Tr("(wyłączona) "))}{site.Proxy}");
+                        continue;
+                    }
+
                     Print($"{site.Domain,-30} PHP {(site.Php == "" ? Tr("domyślne") : site.Php),-9} {(site.Enabled ? "" : Tr("(wyłączona) "))}{site.Path}");
                 }
 
@@ -547,6 +558,23 @@ internal sealed class Commands
             case ["command", var domain, var command]:
                 _operations.SetCommand(domain, command, _home.LoadSites().First(site => site.Domain == domain).Port);
                 Print($"{domain}: polecenie startowe {command}");
+                return await ReloadIfRunningAsync();
+            case ["proxy", var domain, var address]:
+                if (File.Exists(_home.SiteFile(domain)))
+                {
+                    _operations.SetProxy(domain, address);
+                }
+                else
+                {
+                    _operations.AddProxy(domain, address);
+                }
+
+                Print($"{domain} przekazuje ruch do {ProxyTarget.Parse(address)}.");
+                if (_operations.MissingHosts().Contains(domain))
+                {
+                    Print("Domena nie jest jeszcze w pliku hosts. Użyj: vhostel hosts. Do tego czasu strona działa pod adresem IP, który pokaże: vhostel status");
+                }
+
                 return await ReloadIfRunningAsync();
             case ["xdebug", var domain, "on" or "off"]:
                 await _operations.SetXdebugAsync(domain, args[2] == "on", Print);
@@ -600,6 +628,24 @@ internal sealed class Commands
         }
 
         return values;
+    }
+
+    private int ShowContainers()
+    {
+        var docker = Docker.Status(_home);
+        if (docker.State != "ready")
+        {
+            Print(docker.State == "missing" ? "Nie znaleziono Dockera na tym komputerze." : "Docker jest zainstalowany, ale nie działa. Uruchom Docker Desktop.");
+            return 3;
+        }
+
+        foreach (var container in docker.Containers)
+        {
+            Print($"{container.Name,-30} {container.Image,-40} {(container.Ports.Count == 0 ? Tr("bez opublikowanych portów") : string.Join(", ", container.Ports.Select(port => port.Target)))}");
+        }
+
+        Print(docker.Containers.Count == 0 ? "Nie działa żaden kontener." : "Domenę nadaje polecenie: vhostel site proxy <domena> <adres>");
+        return 0;
     }
 
     private async Task<int> AddSiteAsync(string path, string[] options)
@@ -681,7 +727,7 @@ internal sealed class Commands
     {
         var current = Environment.CurrentDirectory + Path.DirectorySeparatorChar;
         return _home.LoadSites()
-            .Where(item => current.StartsWith(Path.TrimEndingDirectorySeparator(item.Path) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .Where(item => !item.UsesProxy && current.StartsWith(Path.TrimEndingDirectorySeparator(item.Path) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             .MaxBy(item => item.Path.Length) ?? new SiteConfig { Domain = "default.test", Path = Environment.CurrentDirectory };
     }
 

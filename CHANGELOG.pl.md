@@ -2,6 +2,17 @@
 
 Numery wersji są zgodne z [Semantic Versioning](https://semver.org/lang/pl/).
 
+## [0.7.0] - 2026-12-17
+
+### Dodane
+
+- Strona może przekazywać ruch na dowolny adres i port, więc kontener Dockera, usługa z Kubernetesa albo inny lokalny program dostaje domenę z HTTPS. Porty działających kontenerów wybiera się z listy; także `vhostel site proxy` i `vhostel docker`.
+- Dzienniki można wyczyścić: oglądany albo wszystkie, także poleceniem `vhostel logs clear`.
+
+### Zmienione
+
+- Dzienniki nginx, Apache i PHP większe niż 10 MB są odkładane przy starcie programu.
+
 ## [0.6.1] - 2026-12-17
 
 ### Naprawione
@@ -143,6 +154,7 @@ Pierwsze wydanie publiczne.
 - Instalator pobierający brakujące pakiety Microsoft.
 - Autostart z Windows, ikona stanu przy zegarze i polecenie `vhostel` w terminalu.
 
+[0.7.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0

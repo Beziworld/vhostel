@@ -91,6 +91,17 @@ public static partial class Validation
             Domain(name);
         }
 
+        if (site.UsesProxy)
+        {
+            ProxyTarget.Parse(site.Proxy);
+            if (site.UsesCommand || site.Processes.Count > 0)
+            {
+                throw new VhostelException($"{origin}: pole proxy wyklucza pola command i processes.");
+            }
+
+            return;
+        }
+
         if (!Path.IsPathFullyQualified(site.Path))
         {
             throw new VhostelException($"{origin}: pole path musi być pełną ścieżką.");
