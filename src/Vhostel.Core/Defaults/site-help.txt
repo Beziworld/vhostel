@@ -4,6 +4,8 @@
 # php: "8.5"                     # linia (8.5) albo dokładna wersja (8.5.13)
 # docroot: public                # root folder względem path
 # server: apache                 # nginx, apache (obsługuje .htaccess) albo nginx+apache (pliki statyczne wydaje nginx)
+# command: npm run dev           # strona z własnym serwerem (Node.js, Python); nginx przekazuje do niego ruch
+# port: 3000                     # stały port tego serwera; bez tego pola Vhostel wybiera wolny i podaje go w zmiennej PORT
 # https: false
 # autostart: false               # usługi i procesy tej strony nie startują z Vhostelem
 # allow: ["D:\\wspolne"]        # dodatkowe katalogi dostępne dla PHP tej strony

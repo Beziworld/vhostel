@@ -45,6 +45,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, RunningPool> _pools = [];
     private readonly Dictionary<string, Running> _workers = [];
+    private readonly Dictionary<string, int> _appPorts = [];
     private readonly Dictionary<string, Running> _services = [];
     private readonly Dictionary<string, (bool Run, bool Explicit, bool Autostart)> _wanted = [];
     private readonly List<ProcessSnapshot> _idle = [];
@@ -296,7 +297,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
         var text = new StringBuilder();
         foreach (var site in snapshot.Sites)
         {
-            text.AppendLine($"{site.Url,-40} {site.DirectUrl,-24} PHP {site.Php,-8} {site.Profile}");
+            text.AppendLine($"{site.Url,-40} {site.DirectUrl,-24} {(site.Php == "" ? "" : "PHP " + site.Php),-12} {site.Profile}");
         }
 
         text.AppendLine();
@@ -324,7 +325,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     {
         var state = _state;
         var sites = state is { Plan: { } plan, Front: { } front }
-            ? plan.Sites.Select(site => new SiteSnapshot(site.Site.Domain, Url(site.Site, front), $"http://{site.DirectAddress}" + (front.Http == 80 ? "" : $":{front.Http}"), site.Pool.Php.Version, site.Profile.Id)).ToList()
+            ? plan.Sites.Select(site => new SiteSnapshot(site.Site.Domain, Url(site.Site, front), $"http://{site.DirectAddress}" + (front.Http == 80 ? "" : $":{front.Http}"), site.Site.UsesCommand ? "" : site.Pool.Php.Version, site.Profile.Id)).ToList()
             : [];
         var processes = state.Active.Select(item => new ProcessSnapshot(
             item.Process.Name, item.Kind, item.Process.State.ToString().ToLowerInvariant(), item.Process.ProcessId, item.Process.Restarts, item.Process.Error, item.Endpoint));
@@ -378,7 +379,7 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
                 await StopTunnelAsync();
             }
 
-            plan = plan with { Shared = _share?.Domain ?? "" };
+            plan = plan with { Shared = _share?.Domain ?? "", Sites = AssignAppPorts(plan.Sites) };
             _problems.AddRange(plan.Problems);
             await SynchroniseWorkersAsync(plan);
             if (!IsWanted(Web, settings.WebAutostart))
@@ -401,6 +402,24 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             _problems.ForEach(problem => log(Tr($"Problem: {problem}")));
             PublishState();
         }
+    }
+
+    /** <summary>Keeps the port of every project server for the whole run, so that a reload does not restart it.</summary> */
+    private List<SitePlan> AssignAppPorts(List<SitePlan> sites)
+    {
+        var used = sites.Where(site => site.Site.UsesCommand).ToDictionary(site => site.Site.Domain, site => site.Site.Port);
+        foreach (var domain in _appPorts.Keys.Where(domain => used.GetValueOrDefault(domain, -1) != 0).ToArray())
+        {
+            _appPorts.Remove(domain);
+        }
+
+        var taken = _appPorts.Values.Concat(used.Values).ToHashSet();
+        foreach (var domain in used.Where(item => item.Value == 0 && !_appPorts.ContainsKey(item.Key)).Select(item => item.Key))
+        {
+            _appPorts[domain] = Ports.Allocate(AppServer.Address, AppServer.FirstPort, taken);
+        }
+
+        return [.. sites.Select(site => site.Site.UsesCommand ? site with { AppPort = site.Site.Port == 0 ? _appPorts[site.Site.Domain] : site.Site.Port } : site)];
     }
 
     private void PublishState() => _state = new State(_plan, _front, Active(), [.. _idle], _problems, _share);
@@ -863,10 +882,11 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
     private async Task SynchroniseWorkersAsync(Plan plan)
     {
         var known = new HashSet<string>();
-        foreach (var site in plan.Sites.Where(site => site.Site.Processes.Count > 0))
+        foreach (var site in plan.Sites.Where(site => site.Site.Processes.Count > 0 || site.Site.UsesCommand))
         {
             site.Pool.WriteIni(home);
-            foreach (var (name, process) in site.Site.Processes)
+            var processes = site.Site.UsesCommand ? site.Site.Processes.Prepend(new(AppServer.ProcessName, AppServer.Process(site.Site))) : site.Site.Processes;
+            foreach (var (name, process) in processes)
             {
                 for (var copy = 1; copy <= process.Copies; copy++)
                 {
@@ -915,6 +935,12 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             env[key] = value;
         }
 
+        var isServer = site.Site.UsesCommand && name == AppServer.ProcessName;
+        if (isServer)
+        {
+            AppServer.AddEnvironment(env, site.Site, site.AppPort);
+        }
+
         // The command interpreter resolves .cmd and .bat wrappers such as npm or composer.
         return new ProcessSpec(
             $"{site.Site.Domain}/{name}" + (process.Copies > 1 ? $"#{copy}" : ""),
@@ -922,7 +948,14 @@ public sealed class Engine(Home home, Action<string> log, string? only = null) :
             $"/d /s /c \"{process.Command}\"",
             Path.GetFullPath(Path.Combine(site.Site.Path, process.Directory)),
             env,
-            process.Restart);
+            process.Restart)
+        {
+            Ready = isServer ? (AppServer.Address, site.AppPort) : null,
+            ReadyOnAnyAddress = isServer,
+            Prepare = isServer && site.Site.Profile == "node"
+                ? () => AppServer.NeedsPackages(site.Site.Path) ? Tr("Brakuje pakietów projektu. Zainstaluj je w ustawieniach strony albo poleceniem npm install.") : null
+                : null,
+        };
     }
 
     private static string Describe(string state) => state switch

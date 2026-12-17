@@ -147,6 +147,47 @@ public sealed class MaintenanceTests : IDisposable
         Assert.Equal("7.4", _home.LoadSettings().Php);
     }
 
+    [Theory]
+    [InlineData(Removal.Nothing, true, true)]
+    [InlineData(Removal.Components, false, true)]
+    [InlineData(Removal.Everything, false, false)]
+    public void Uninstalling_removes_what_was_chosen_and_never_projects(Removal removal, bool components, bool databases)
+    {
+        string Write(params string[] parts)
+        {
+            var file = Path.Combine([_home.Root, .. parts]);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "x");
+            return file;
+        }
+
+        var runtime = Write("runtimes", "php", "8.5.0", "php.exe");
+        File.SetAttributes(runtime, FileAttributes.ReadOnly);
+        var database = Write("data", "mariadb", "ibdata1");
+        var copy = Write("backups", "mariadb", "shop.sql");
+        var catalogue = Write("www", "blog", "index.php");
+        var project = Write("data", "own", "index.php");
+        _home.CreateSite(new SiteConfig { Domain = "own.test", Path = Path.GetDirectoryName(project)! });
+
+        // A link to a project must be removed without touching the project.
+        var outside = Directory.CreateDirectory(Path.Combine(_directory, "outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "index.php"), "x");
+        using (var link = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{Path.Combine(_home.Runtimes, "link")}\" \"{outside}\"") { CreateNoWindow = true })!)
+        {
+            link.WaitForExit();
+        }
+
+        Assert.Empty(Uninstaller.Remove(_home, removal));
+        Assert.Equal((components, databases, databases), (File.Exists(runtime), File.Exists(database), File.Exists(copy)));
+        Assert.Equal(components, Directory.Exists(Path.Combine(_home.Runtimes, "link")));
+        Assert.True(File.Exists(catalogue) && File.Exists(project) && File.Exists(Path.Combine(outside, "index.php")));
+        if (components)
+        {
+            File.SetAttributes(runtime, FileAttributes.Normal);
+            Directory.Delete(Path.Combine(_home.Runtimes, "link"));
+        }
+    }
+
     [Fact]
     public void Composer_versions_are_read_for_both_lines()
     {

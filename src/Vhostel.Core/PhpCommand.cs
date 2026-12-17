@@ -6,12 +6,12 @@ namespace Vhostel.Core;
 /** <summary>Runs PHP scripts outside of a terminal and passes their output on.</summary> */
 public static class PhpCommand
 {
-    /** <summary>Passes every line of the output to the log; a failure contains the last lines.</summary> */
-    public static async Task RunAsync(Home home, Pool pool, string directory, IReadOnlyList<string> arguments, Action<string> log, TimeSpan limitTime)
+    /** <summary>Passes every line of the output to the log; a failure contains the last lines. Another program than PHP may be run in the same environment.</summary> */
+    public static async Task RunAsync(Home home, Pool pool, string directory, IReadOnlyList<string> arguments, Action<string> log, TimeSpan limitTime, string? program = null)
     {
         const int remembered = 12;
         pool.WriteIni(home);
-        var start = new ProcessStartInfo(Path.Combine(pool.Php.Directory, "php.exe"), arguments)
+        var start = new ProcessStartInfo(program ?? Path.Combine(pool.Php.Directory, "php.exe"), arguments)
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
@@ -63,7 +63,7 @@ public static class PhpCommand
         {
             lock (tail)
             {
-                throw new VhostelException($"Polecenie PHP nie powiodło się:\n{string.Join('\n', tail)}");
+                throw new VhostelException($"Polecenie nie powiodło się:\n{string.Join('\n', tail)}");
             }
         }
     }

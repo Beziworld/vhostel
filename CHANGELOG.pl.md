@@ -2,6 +2,29 @@
 
 Numery wersji są zgodne z [Semantic Versioning](https://semver.org/lang/pl/).
 
+## [0.5.0] - 2026-12-17
+
+### Dodane
+
+- Strony z własnym serwerem: projekty Node.js (Vite, Next.js, Express i inne) oraz dowolny inny program, np. Django, Flask albo FastAPI. Vhostel podpowiada i pilnuje polecenia startowego, wybiera port i dodaje domenę z HTTPS, także dla połączeń WebSocket. Sam Python musi być zainstalowany w Windows albo w katalogu .venv projektu.
+
+### Zmienione
+
+- PHP, phpMyAdmin i Adminer pobierają brakujące nginx i PHP, a usługi od razu startują.
+- Końcówkę domen (.test, .local, .lan, .internal) wybiera się w ustawieniach.
+- Login i hasło serwera baz są widoczne obok jego adresu.
+- Dezinstalator pyta, czy zostawić wszystko, usunąć pobrane składniki, czy usunąć wszystko razem z bazami. Pliki stron zawsze zostają.
+
+### Naprawione
+
+- Katalog bez index.php i index.html pokazuje wyjaśnienie zamiast samego 403.
+- phpMyAdmin bez serwera baz wyjaśnia, czego brakuje, zamiast pytać o hasło, a Vhostel proponuje instalację MariaDB.
+- Ostrzeżenie o niezaufanym lokalnym HTTPS pojawia się także wtedy, gdy jest tylko phpMyAdmin lub Adminer.
+- Powiadomienia pokazują nazwę Vhostel zamiast technicznego identyfikatora.
+- Pulpit od razu pokazuje nowo zainstalowaną wersję.
+- Odinstalowanie zamyka cały program, razem z ikoną przy zegarze. To samo robi aktualizacja.
+- Odinstalowanie usuwa lokalny certyfikat z zaufanych.
+
 ## [0.4.0] - 2026-12-17
 
 ### Dodane
@@ -93,6 +116,7 @@ Pierwsze wydanie publiczne.
 - Instalator pobierający brakujące pakiety Microsoft.
 - Autostart z Windows, ikona stanu przy zegarze i polecenie `vhostel` w terminalu.
 
+[0.5.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Beziworld/vhostel/releases/tag/v0.2.0

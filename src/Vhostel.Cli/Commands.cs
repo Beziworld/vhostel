@@ -118,6 +118,11 @@ internal sealed class Commands
             case ["autostart", "remove"]:
                 _operations.SetAutostart(new AutostartMode(false, false));
                 return 0;
+            case ["shutdown"]:
+                await Uninstaller.CloseAsync(_home);
+                return 0;
+            case ["remove-program", "nothing" or "components" or "everything", .. var rest] when rest is [] or ["--silent"]:
+                return await UninstallAsync(Enum.Parse<Removal>(args[1], true), rest.Length > 0);
             case ["hosts"]:
                 _operations.UpdateHosts(Environment.ProcessPath!);
                 Print("Plik hosts jest aktualny.");
@@ -520,6 +525,10 @@ internal sealed class Commands
                 _operations.SetServer(domain, args[2]);
                 Print($"{domain} używa teraz serwera {args[2]}.");
                 return await ReloadIfRunningAsync();
+            case ["command", var domain, var command]:
+                _operations.SetCommand(domain, command, _home.LoadSites().First(site => site.Domain == domain).Port);
+                Print($"{domain}: polecenie startowe {command}");
+                return await ReloadIfRunningAsync();
             case ["xdebug", var domain, "on" or "off"]:
                 await _operations.SetXdebugAsync(domain, args[2] == "on", Print);
                 Print($"{domain}: Xdebug {(args[2] == "on" ? Tr("włączony") : Tr("wyłączony"))}.");
@@ -576,10 +585,18 @@ internal sealed class Commands
 
     private async Task<int> AddSiteAsync(string path, string[] options)
     {
-        var values = Options(options, "--domain", "--php", "--profile", "--docroot", "--server");
-        var plan = _operations.AddSite(path, values.GetValueOrDefault("--domain"), values.GetValueOrDefault("--php"), values.GetValueOrDefault("--profile"), values.GetValueOrDefault("--docroot"), values.GetValueOrDefault("--server", ""));
+        var values = Options(options, "--domain", "--php", "--profile", "--docroot", "--server", "--command");
+        var plan = _operations.AddSite(path, values.GetValueOrDefault("--domain"), values.GetValueOrDefault("--php"), values.GetValueOrDefault("--profile"), values.GetValueOrDefault("--docroot"), values.GetValueOrDefault("--server", ""), values.GetValueOrDefault("--command", ""));
         var site = plan.Site;
-        Print($"Dodano {site.Domain}: profil {plan.Profile.Id}, PHP {plan.Pool.Php.Version}");
+        if (site.UsesCommand)
+        {
+            Print($"Dodano {site.Domain}: profil {plan.Profile.Id}, polecenie {site.Command}");
+        }
+        else
+        {
+            Print($"Dodano {site.Domain}: profil {plan.Profile.Id}, PHP {plan.Pool.Php.Version}");
+        }
+
         Print($"Ustawienia: {_home.SiteFile(site.Domain)}");
         if (site.Server == "" && Plan.RecommendServer(plan.DocumentRoot, plan.Profile.Id) == ApacheConfig.Server)
         {
@@ -612,6 +629,21 @@ internal sealed class Commands
 
         PrintResponse(response);
         return 0;
+    }
+
+    /** <summary>Internal command of the uninstaller; the exit code 4 means that some files stayed.</summary> */
+    private async Task<int> UninstallAsync(Removal removal, bool silent)
+    {
+        await Uninstaller.CloseAsync(_home);
+        foreach (var problem in Uninstaller.RestoreWindows(_home, silent))
+        {
+            Console.Error.WriteLine(problem);
+        }
+
+        var left = Uninstaller.Remove(_home, removal);
+        left.ForEach(Console.Error.WriteLine);
+        File.WriteAllText(Uninstaller.Marker, "");
+        return left.Count > 0 ? 4 : 0;
     }
 
     private async Task<int> ReloadIfRunningAsync()

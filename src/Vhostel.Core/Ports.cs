@@ -54,6 +54,11 @@ public static partial class Ports
         throw new VhostelException($"Port {preferred} zajmuje {Owner(preferred)}, a port {fallback} zajmuje {Owner(fallback)}. Zmień porty w vhostel.yml.");
     }
 
+    /** <summary>Tells whether a server accepts connections on the address, also when it listens on all of them.</summary> */
+    public static bool IsReachable(string address, int port) =>
+        IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
+            .Any(listener => listener.Port == port && (listener.Address.ToString() == address || listener.Address.Equals(IPAddress.Any) || listener.Address.Equals(IPAddress.IPv6Any)));
+
     public static bool IsListening(string address, int port) =>
         IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Contains(new IPEndPoint(IPAddress.Parse(address), port));
 

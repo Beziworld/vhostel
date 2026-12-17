@@ -206,6 +206,19 @@ public sealed class ServicesTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Panel_without_servers_explains_what_is_missing() =>
+        Assert.Contains("if (empty($cfg['Servers']))", Services.PhpMyAdminConfig(_home, []));
+
+    [Fact]
+    public void Ending_of_domains_is_limited_to_local_ones()
+    {
+        _operations.SetTld("local", "");
+        Assert.Equal("local", _home.LoadSettings().Tld);
+        Assert.Throws<VhostelException>(() => _operations.SetTld("com", ""));
+        Assert.Equal("local", _home.LoadSettings().Tld);
+    }
+
+    [Fact]
     public void Used_version_cannot_be_removed() =>
         Assert.Throws<VhostelException>(() => _operations.Uninstall(new RuntimeStore(_home).List("fakedb").Single()));
 

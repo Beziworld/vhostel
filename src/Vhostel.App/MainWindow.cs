@@ -95,6 +95,9 @@ internal sealed partial class MainWindow : Form
         Activate();
     });
 
+    /** <summary>Closes the window and the tray icon at the request of the installer or the uninstaller.</summary> */
+    public void ExitFromBackground() => BeginInvoke(Exit);
+
     /** <summary>Delivers a JSON message to the page from any thread.</summary> */
     public void Post(string json)
     {

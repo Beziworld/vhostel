@@ -74,6 +74,7 @@ public static class ApacheConfig
             ["directory"] = Validation.ConfigPath(site.DocumentRoot).Replace("[", "[[]"),
             ["logs"] = Validation.ConfigPath(home.Logs),
             ["ssl"] = ssl,
+            ["forbidden"] = NginxConfig.Forbidden(site.Site.Domain),
             ["upstream"] = poolPorts.Length > 1 ? $"balancer://{Balancer(site.Pool)}" : $"fcgi://{plan.Settings.Address}:{poolPorts[0]}",
             ["user"] = NginxConfig.Indent(site.Site.Apache),
         });

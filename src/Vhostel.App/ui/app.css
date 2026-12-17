@@ -210,11 +210,11 @@ h2 { font-size: 17px; }
 .prose details { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .prose details p { color: var(--muted); padding: 2px 0 8px 16px; }
 .license { margin: 0; white-space: pre-wrap; font: 12.5px/1.6 var(--mono); color: var(--muted); }
-.facts { margin: 0; display: grid; }
+.facts { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .facts div { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
 .facts div:first-child { border-top: 0; }
 .facts dt { color: var(--muted); }
-.facts dd { margin: 0; font-weight: 600; text-align: right; }
+.facts dd { margin: 0; min-width: 0; font-weight: 600; text-align: right; }
 
 .modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(2, 8, 10, .62); backdrop-filter: blur(7px); z-index: 20; }
 .dialog { width: min(540px, calc(100vw - 60px)); background: var(--solid); border: 1px solid var(--line-strong); border-radius: 20px; padding: 26px; display: grid; gap: 17px; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); }

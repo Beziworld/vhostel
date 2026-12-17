@@ -15,6 +15,14 @@ server {
 {{profile}}
 {{user}}
 
+    # Answers of the application itself are not replaced.
+    error_page 403 @forbidden;
+    location @forbidden {
+        default_type text/html;
+        charset utf-8;
+        return 403 "{{forbidden}}";
+    }
+
     location / {
         try_files $uri $uri/ {{fallback}};
     }
