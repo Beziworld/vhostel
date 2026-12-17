@@ -1,5 +1,6 @@
 /* Colour tokens follow the Beziworld palette shared with Tandem. */
 :root {
+  color-scheme: dark;
   --bg: #061114; --surface: rgba(16, 42, 47, .58); --solid: #0b2024; --surface2: rgba(255, 255, 255, .04);
   --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .16);
   --ink: #eaf7f4; --muted: #93b0ab; --faint: #7d9b96;
@@ -12,6 +13,7 @@
   --mono: "Cascadia Mono", Consolas, monospace;
 }
 [data-theme="light"] {
+  color-scheme: light;
   --bg: #f3f8f7; --surface: rgba(255, 255, 255, .86); --solid: #fff; --surface2: rgba(6, 17, 20, .035);
   --line: rgba(6, 17, 20, .1); --line-strong: rgba(6, 17, 20, .18);
   --ink: #0b1f22; --muted: #4d6662; --faint: #5b726e;
@@ -165,6 +167,9 @@ h2 { font-size: 17px; }
 .field { display: grid; gap: 6px; }
 .field > span { font-weight: 600; font-size: 13px; color: var(--muted); }
 .input { width: 100%; height: 38px; padding: 0 13px; border-radius: 11px; border: 1px solid var(--line-strong); background: var(--solid); outline: none; transition: border-color .2s, box-shadow .2s; }
+/* Arrows drawn by the browser ignore the theme; the arrow keys still change the number. */
+.input[type="number"] { appearance: textfield; }
+.input[type="number"]::-webkit-inner-spin-button, .input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .input:focus, .code:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px var(--info-bg); outline: none; }
 .code { width: 100%; min-height: 340px; padding: 14px 16px; border-radius: 13px; border: 1px solid var(--line-strong); background: var(--solid); font: 12.5px/1.65 var(--mono); white-space: pre; overflow: auto; resize: vertical; user-select: text; tab-size: 2; }
 .group { padding: 10px 11px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
