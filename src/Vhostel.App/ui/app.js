@@ -909,6 +909,13 @@ const SitesPage = {
     shared() { const share = store.state.common.snapshot?.share; return share?.domain === this.current.domain && share; },
     inHosts() { return !store.state.missingHosts.includes(this.current.domain); },
     nodes() { return [...new Set(store.state.common.runtimes.filter((r) => r.component === 'node').map((r) => r.version.split('.')[0]))]; },
+    nodeMissing() { return t`Projekt wymaga Node.js ${this.current.nodeChoice.missing}, ale tej wersji nie ma.`; },
+    nodeInfo() {
+      const { source, version, file } = this.current.nodeChoice;
+      if (source === 'project') return t`Używana: ${version}, z pliku ${file}.`;
+      if (source === 'default') return t`Używana: ${version}, domyślna.`;
+      return source === 'system' ? t('Używana jest wersja z Windows.') : t`Używana: ${version}.`;
+    },
     active() { return this.current.php || (store.state.defaultPhp || ''); },
     missingPhp() { const wanted = this.current.php; return wanted && !this.php.some((r) => r.version === wanted || r.version.startsWith(wanted + '.')); },
   },
@@ -968,9 +975,11 @@ const SitesPage = {
             <span v-if="!active">Używana jest domyślna: {{ live(current.domain)?.php ?? php[0]?.version }}</span>
             <div class="row wrap"><button class="btn sm" :disabled="!live(current.domain)" @click="store.upgrading = { kind: 'site', name: current.domain }"><icon name="refresh"/>Przejdź na nowszą, krok po kroku</button></div></div>
           <div class="field"><span>Node.js</span>
-            <div class="chips"><button class="chip" :class="{ on: !current.node }" :disabled="store.busy.node" @click="setNode('')">z Windows</button><button v-for="version in nodes" :key="version" class="chip" :class="{ on: current.node === version }" :disabled="store.busy.node" @click="setNode(version)">{{ version }}</button>
-              <button v-if="!nodes.length" class="chip" :disabled="store.busy.node" @click="act('node', 'install', { component: 'node', version: '24' }, 'Pobrano Node.js.')">{{ store.busy.node ? stage('node') : t('pobierz wersję 24') }}</button></div>
-            <small class="sub">Dotyczy terminala i procesów w tle tej strony. Inne wersje pobierzesz w zakładce Usługi.</small></div>
+            <div class="chips"><button class="chip" :class="{ on: !current.node }" :disabled="store.busy.node" @click="setNode('')">automatycznie</button><button class="chip" :class="{ on: current.node === 'system' }" :disabled="store.busy.node" @click="setNode('system')">z Windows</button><button v-for="version in nodes" :key="version" class="chip" :class="{ on: current.node.split('.')[0] === version }" :disabled="store.busy.node" @click="setNode(version)">{{ version }}</button>
+              <button v-if="!nodes.length && !current.nodeChoice.missing" class="chip" :disabled="store.busy.node" @click="act('node', 'install', { component: 'node', version: '24' }, 'Pobrano Node.js.')">{{ store.busy.node ? stage('node') : t('pobierz wersję 24') }}</button></div>
+            <div v-if="current.nodeChoice.missing" class="row wrap"><span class="grow">{{ nodeMissing }}</span><button class="btn sm main-btn" :disabled="store.busy.node" @click="act('node', 'install', { component: 'node', version: current.nodeChoice.missing }, 'Pobrano Node.js.')"><span v-if="store.busy.node" class="spin"></span><icon v-else name="down"/>{{ store.busy.node ? stage('node') : t('Pobierz') }}</button></div>
+            <small class="sub">{{ nodeInfo }}</small>
+            <small class="sub">Dotyczy terminala i procesów w tle tej strony. Inne wersje pobierzesz w zakładce Wersje.</small></div>
           <composer-box v-if="current.composer" :site="current"/>
           <div class="field"><span>Katalog strony</span>
             <div class="row"><input class="input mono" :value="current.path" readonly aria-label="Katalog strony"><button class="btn" :disabled="store.busy.path" @click="act('path', 'pickPath', { domain: current.domain })"><icon name="folder"/>Zmień</button></div>
@@ -1010,8 +1019,45 @@ const SitesPage = {
   </div>`,
 };
 
+/** Node.js lines kept side by side, with the default one for sites without their own choice. */
+const NodeCard = {
+  mixins: [common],
+  data: () => ({ offers: [], loading: true, failed: '', all: false }),
+  computed: {
+    installed() { return store.state.common.runtimes.filter((r) => r.component === 'node'); },
+    majors() { return [...new Set(this.installed.map((r) => r.version.split('.')[0]))]; },
+    rows() {
+      const known = this.offers.map((item) => ({ ...item, have: this.installed.filter((r) => r.version.split('.')[0] === item.line) }));
+      const other = this.majors.filter((id) => !this.offers.some((item) => item.line === id)).map((id) => ({ line: id, version: '', lts: false, have: this.installed.filter((r) => r.version.split('.')[0] === id) }));
+      return [...known, ...other];
+    },
+    shown() { let recent = 0; return this.rows.filter((row, index) => this.all || row.have.length || index === 0 || (row.lts && recent++ < 3)); },
+  },
+  async mounted() {
+    try { this.offers = await host.call('nodeLines'); } catch (error) { this.failed = error.message; }
+    this.loading = false;
+  },
+  methods: {
+    async install(version) { await act('node' + version, 'install', { component: 'node', version }, t`Zainstalowano ${'Node.js'} ${version}.`); delete store.progress['node' + version]; },
+    remove(runtime) { act(runtime.store, 'uninstall', { store: runtime.store }, runtime.linked ? 'Odłączono wersję. Jej katalog pozostał.' : 'Usunięto wersję.'); },
+    setDefault(version) { act('defaultNode', 'setDefaultNode', { version }, 'Zmieniono domyślną wersję Node.js.'); },
+  },
+  template: `
+  <div class="card"><h2>Node.js</h2><p class="sub">Każda strona może mieć inną wersję, bez przełączania całego systemu. Plik .nvmrc w projekcie wybiera ją sam.</p>
+    <div v-if="majors.length" class="setting"><div><b>Domyślna wersja Node.js</b><span class="sub">Dla stron bez własnej wersji i bez pliku .nvmrc.</span></div>
+      <div class="chips"><button class="chip" :class="{ on: !store.state.defaultNode }" :disabled="store.busy.defaultNode" @click="setDefault('')">z Windows</button><button v-for="id in majors" :key="id" class="chip" :class="{ on: store.state.defaultNode.split('.')[0] === id }" :disabled="store.busy.defaultNode" @click="setDefault(id)">{{ id }}</button></div></div>
+    <div v-if="failed" class="notice bad"><icon name="warn"/><span class="grow sel">{{ failed }}</span></div>
+    <div class="list" style="margin-top:8px"><template v-for="row in shown" :key="row.line">
+      <div v-for="runtime in row.have" :key="runtime.store" class="item"><span class="mono grow">{{ runtime.version }}</span><span v-if="row.lts" class="badge">LTS</span><span class="badge ok">gotowa</span>
+        <button class="btn icon ghost sm bad" :aria-label="'Usuń Node.js ' + runtime.version" title="Usuń" @click="remove(runtime)"><icon name="trash" style="width:15px;height:15px"/></button></div>
+      <div v-if="row.version && !row.have.some((r) => r.version === row.version)" class="item"><span class="mono grow">{{ row.version }}</span><span v-if="row.lts" class="badge">LTS</span>
+        <button class="btn sm" :disabled="store.busy['node' + row.version]" @click="install(row.version)"><template v-if="store.busy['node' + row.version]"><span class="spin"></span>{{ stage('node' + row.version) }}</template><template v-else><icon name="down"/>Pobierz</template></button></div></template>
+      <div v-if="loading" class="item"><span class="spin"></span><span class="sub">Sprawdzam oficjalną listę</span></div></div>
+    <button v-if="!all && shown.length < rows.length" class="btn sm ghost" @click="all = true">Pokaż starsze wersje</button></div>`,
+};
+
 const VersionsPage = {
-  components: { UpdateCard }, mixins: [common],
+  components: { UpdateCard, NodeCard }, mixins: [common],
   data: () => ({ offers: [], nginxOffers: [], loading: true, failed: '' }),
   computed: {
     cards() {
@@ -1065,6 +1111,7 @@ const VersionsPage = {
     <div class="card"><h2>Composer</h2><p class="sub">Instalator pakietów PHP, część Vhostela. Pobiera się razem z PHP z getcomposer.org.</p><div class="list" style="margin-top:8px">
       <div v-for="version in store.state.common.composer" :key="version" class="item"><span class="mono grow">{{ version }}</span><span class="badge ok">gotowa</span></div>
       <div v-if="!store.state.common.composer.length" class="item"><span class="grow sub">Nie jest jeszcze pobrany.</span><button class="btn sm" :disabled="store.busy.composerTool || !php.length" @click="act('composerTool', 'installComposer', {}, 'Pobrano Composera.')"><span v-if="store.busy.composerTool" class="spin"></span><icon v-else name="down"/>Pobierz</button></div></div></div>
+    <node-card/>
     <div class="card"><h2>nginx</h2><div class="list" style="margin-top:8px">
       <div v-for="runtime in nginx" class="item"><span class="mono grow">{{ runtime.version }}</span><span class="badge ok">gotowa</span></div>
       <div v-if="nginxOffers[0] && !nginx.some((r) => r.version === nginxOffers[0])" class="item"><span class="mono grow">{{ nginxOffers[0] }}</span>
@@ -1087,7 +1134,7 @@ const ServicesPage = {
     /** Newest version of every release line. */
     choices(component) {
       const seen = new Set();
-      return (this.offers[component.id] ?? []).filter((version) => { const id = this.lineOf(component, version); return !seen.has(id) && seen.add(id); }).slice(0, component.perLine || component.id === 'node' ? 8 : 1);
+      return (this.offers[component.id] ?? []).filter((version) => { const id = this.lineOf(component, version); return !seen.has(id) && seen.add(id); }).slice(0, component.perLine ? 8 : 1);
     },
     async newInstance(component) {
       const suggestion = await host.call('suggestService', { component: component.id });
@@ -1123,7 +1170,7 @@ const ServicesPage = {
 
     <div><h2>Dodaj usługę</h2><p class="sub">Pliki pochodzą od producentów. Kilka wersji tej samej bazy działa obok siebie, każda z własnymi danymi.</p></div>
     <div class="grid versions">
-      <div v-for="component in store.state.common.components" :key="component.id" class="card version" :class="{ have: installed(component.id).length }">
+      <div v-for="component in store.state.common.components.filter((item) => item.id !== 'node')" :key="component.id" class="card version" :class="{ have: installed(component.id).length }">
         <div class="row"><span class="avatar"><icon :name="component.perLine ? 'db' : 'box'"/></span><b class="grow">{{ component.name }}</b><span v-if="installed(component.id).length" class="badge ok">jest</span></div>
         <p class="sub">{{ component.description }}</p>
         <div v-for="runtime in installed(component.id)" :key="runtime.store" class="row"><span class="mono grow">{{ runtime.version }}</span>

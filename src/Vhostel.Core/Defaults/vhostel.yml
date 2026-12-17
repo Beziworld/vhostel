@@ -18,6 +18,9 @@ tld: test
 php: ""
 nginx: ""
 
+# Node.js stron, które nie mają własnej wersji ani pliku .nvmrc. Puste pole oznacza wersję z Windows.
+node: ""
+
 # Liczba równoległych procesów PHP w puli.
 workers: 4
 

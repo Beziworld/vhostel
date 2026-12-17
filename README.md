@@ -126,7 +126,7 @@ Vendors are asked for newer versions once a day. Turn it off in the settings or 
 
 The **Diagnostics** page checks ports, Microsoft packages, PHP versions, domains, the certificate and free space. It can also exclude the directories of Vhostel and of the sites from Windows Defender scanning. This makes large projects faster, but Defender will not detect malicious files there.
 
-Xdebug is turned on separately for every site and listens for the trigger of the browser extension on port 9003. A site can also have its own Node.js version for the terminal and background processes.
+Xdebug is turned on separately for every site and listens for the trigger of the browser extension on port 9003. Node.js works like in nvm, but without switching the whole system: every site can have its own version for the terminal and background processes. Without a choice it follows `.nvmrc`, `.node-version` or `package.json` of the project, then the default version, then Windows.
 
 ## Sharing a site
 

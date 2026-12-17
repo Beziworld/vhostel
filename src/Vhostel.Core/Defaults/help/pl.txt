@@ -14,7 +14,7 @@ Strony
   vhostel site docroot <domena> public   root folder widoczny w przeglądarce ("." to katalog strony)
   vhostel site server <domena> nginx|apache|nginx+apache   apache obsługuje pliki .htaccess
   vhostel site autostart <domena> on|off   czy usługi i procesy strony startują z Vhostelem
-  vhostel site node <domena> 24    wersja Node.js w terminalu i procesach strony ("-" to wersja z Windows)
+  vhostel site node <domena> 24    wersja Node.js strony ("-" to wersja z Windows, "auto" to .nvmrc albo domyślna)
   vhostel site xdebug <domena> on|off   debugowanie na porcie 9003
   vhostel site edit <domena>       otwarcie pliku ustawień
   vhostel site config <domena>     wynikowy php.ini i konfiguracja nginx
@@ -77,8 +77,10 @@ System
   vhostel defender on|off          wyłączenie katalogów Vhostela i stron ze skanowania
   vhostel trust | untrust          zaufanie lokalnym certyfikatom HTTPS
 
-Narzędzia z wersją PHP bieżącego projektu
+Narzędzia z wersjami bieżącego projektu
   vhostel php <argumenty>
   vhostel composer <argumenty>
+  vhostel node|npm|npx <argumenty>
+  vhostel node default 24           domyślna wersja Node.js
 
 Dane: podkatalog environment w katalogu programu albo katalog z --home / VHOSTEL_HOME

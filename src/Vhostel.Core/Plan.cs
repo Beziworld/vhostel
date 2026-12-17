@@ -12,6 +12,9 @@ public sealed record Pool(string Key, Runtime Php, string Ini, IReadOnlyDictiona
     /** <summary>Directories searched for programs before the one of PHP, separated by semicolons.</summary> */
     public string Tools { get; init; } = "";
 
+    /** <summary>Node.js downloaded by Vhostel, or null when the one from Windows is used.</summary> */
+    public Runtime? Node { get; init; }
+
     public int PortCount => ManagesWorkers ? 1 : Workers;
 
     public string IniDirectory(Home home) => Path.Combine(home.Generated, "php", Key);
@@ -31,6 +34,11 @@ public sealed record Pool(string Key, Runtime Php, string Ini, IReadOnlyDictiona
             ["PHP_INI_SCAN_DIR"] = "",
             ["PATH"] = (Tools == "" ? "" : Tools + ";") + Php.Directory + ";" + Environment.GetEnvironmentVariable("PATH"),
         };
+        foreach (var (key, value) in NodeVersions.Environment(home, Node))
+        {
+            env.TryAdd(key, value);
+        }
+
         var openssl = Path.Combine(Php.Directory, "extras", "ssl", "openssl.cnf");
         if (File.Exists(openssl))
         {
@@ -169,9 +177,11 @@ public sealed record Plan(Settings Settings, Runtime? Server, List<SitePlan> Sit
         var ini = PhpIni.Build(home, php, settings, site);
         var workers = site.Workers == 0 ? settings.Workers : site.Workers;
         var env = string.Join('\n', site.Env.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+        var node = NodeVersions.Choose(settings, store, site).Runtime;
         return new Pool(Home.Hash($"{php.Directory}\n{workers}\n{env}\n{ini}"), php, ini, site.Env, workers)
         {
-            Tools = string.Join(';', new[] { site.Node == "" ? "" : store.Resolve("node", site.Node).Directory, Composer.Directory(home, php) }.Where(directory => directory != "")),
+            Node = node,
+            Tools = string.Join(';', NodeVersions.Directories(home, node).Append(Composer.Directory(home, php)).Where(directory => directory != "")),
         };
     }
 

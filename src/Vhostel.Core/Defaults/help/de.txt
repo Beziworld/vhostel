@@ -14,7 +14,7 @@ Websites
   vhostel site docroot <Domain> public   im Browser sichtbarer Root-Ordner ("." ist das Website-Verzeichnis)
   vhostel site server <Domain> nginx|apache|nginx+apache   apache unterstützt .htaccess-Dateien
   vhostel site autostart <Domain> on|off   ob Dienste und Prozesse der Website mit Vhostel starten
-  vhostel site node <Domain> 24    Node.js-Version für Terminal und Prozesse ("-" ist die aus Windows)
+  vhostel site node <Domain> 24    Node.js-Version einer Website ("-" ist die aus Windows, "auto" ist .nvmrc oder die Standardversion)
   vhostel site xdebug <Domain> on|off   Debuggen über Port 9003
   vhostel site edit <Domain>       Einstellungsdatei öffnen
   vhostel site config <Domain>     resultierende php.ini und nginx-Konfiguration
@@ -77,8 +77,10 @@ System
   vhostel defender on|off          Verzeichnisse von Vhostel und der Websites von der Überprüfung ausschließen
   vhostel trust | untrust          lokalen HTTPS-Zertifikaten vertrauen
 
-Werkzeuge mit der PHP-Version des aktuellen Projekts
+Werkzeuge mit den Versionen des aktuellen Projekts
   vhostel php <Argumente>
   vhostel composer <Argumente>
+  vhostel node|npm|npx <Argumente>
+  vhostel node default 24           Standardversion von Node.js
 
 Daten: Unterverzeichnis environment im Programmverzeichnis oder Verzeichnis aus --home / VHOSTEL_HOME
